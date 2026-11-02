@@ -76,7 +76,10 @@ namespace Darkwing.Core
         public byte Flags = 0xD0;       // $0400 (active|facing)
 
         // --- RAM-equivalent state used by the enemy/boss port (addresses in comments) ---
-        public byte AreaId;             // $31 (world/area index)
+        /// <summary>$31 as the enemy/boss bodies read it; the same byte as <see cref="WorldId"/>.
+        /// A separate copy was only refreshed by the clear sequence, so mission 2 kept reading
+        /// world 0 (Wolfduck took the $F893 anim $9A instead of $6B).</summary>
+        public byte AreaId { get => WorldId; set => WorldId = value; }
         public byte PendingWeaponIcon;  // $05BA HUD icon code from weapon pickups
         public byte PendingScreenEffect;// $1A screen-effect trigger ($8A/$8B/$88/$FF)
         public byte PendingSpawnType;   // $042E boss drop request (Bushroot vines $52)
