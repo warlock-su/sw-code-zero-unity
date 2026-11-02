@@ -2199,7 +2199,9 @@ namespace Darkwing.Core
             byte anim = Objects?.Slots[0].AnimNumber ?? 0;        // $D29A LDA $0420
             if (anim != 0x0B && anim != 0x0C) goto knockback;     // $D29F/$D2A3
             if (StateTimer != 0) { StateTimer--; return; }        // $D2AA/$D2C0
-            State = State == 0x0E ? SavedState : (byte)1;          // $D2AC-$D2BD
+            // $D2AC-$D2BD: $04 → $D2B6, $0E → $D2BB ($50=1), anything else falls into $D2B6
+            // ($50=$58). Reached through table entry $06 only, so the held hurt restores $58.
+            State = State == 0x0E ? (byte)1 : SavedState;
             return;
         knockback:
             HurtGroundState(held, pressed);

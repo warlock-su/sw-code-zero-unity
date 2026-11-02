@@ -303,6 +303,17 @@ namespace Darkwing.Core
         /// $C24B/$C251 tail after the fade-out; the streaming window is driven by the $DE91
         /// cursor exit, not a count).</summary>
         private int _reloadHold;
+        /// <summary>The map that follows a cleared mission is resident inside the player
+        /// dispatcher ($CAFC → state $11 → $D838 … $D96F JSR $A100), and its mission entry
+        /// $D990 JSR $C8B5 → $DD57 RTS-es back up that chain into $CA43. The first frame after
+        /// the $C270 entry fade therefore runs only the tail ($CA43-$CAE4): no $C9AC head and
+        /// no $CB41 state table. A new game enters through $C81D…$C835 JMP $C9AC instead, so its
+        /// first frame is a full iteration. C-reference watch on 20261031T021326Z: mission 1
+        /// frame 1547 has JSR $C92A/$CAFC, $CB55 and the first $F5AB/$F5E0 fall tick with the
+        /// first $C2F2 RNG step; mission 2 frame 17396 starts at $CA59 with the RNG step only,
+        /// and the first fall tick is frame 17397.</summary>
+        private bool _entryReturnPending;
+        public void RequestEntryReturnToTail() => _entryReturnPending = true;
         private bool _chrPending;
         private byte _fadeLevel;    // $0F fade level ($30 → $20 → $10 → $00)
         private byte _fadeDelta;    // $0D per-step delta ($F0 = fade in from black)
@@ -1460,7 +1471,16 @@ namespace Darkwing.Core
             // resolve), the frame belongs to the death service $CB01 → resolve $D41B, whose
             // tail is JMP $FF06 — it never RTS-es back to $CA43, so the scroll service,
             // spawner, door check and animation engine are all skipped for that frame.
-            if ((Objects.Slots[0].StateLow & 0x80) != 0)
+            if (_entryReturnPending)
+            {
+                // The $D993 RTS lands on $CA43: the head and $CAFC belong to the dispatcher pass
+                // that ran the map, so only the tail below runs. The head would be inert anyway:
+                // $C9B9/$CA1F both skip Select and Start while $50 = $09.
+                _entryReturnPending = false;
+                LastMissionHeadCycles = -1;
+                MissionHeadTimingUnsupported = "CA43 return from the resident map does not enter CAE2";
+            }
+            else if ((Objects.Slots[0].StateLow & 0x80) != 0)
             {
                 BeginMissionHeadTiming();
                 Player.Step(HeldP1, pressed);

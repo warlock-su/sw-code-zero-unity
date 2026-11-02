@@ -1969,7 +1969,7 @@ namespace Darkwing.Core
             }
             if (s.AnimNumber == 0x4A) { HeavyDrop(s, ctx); return; }
             if (s.AnimNumber == 0x4B) { HeavyHang(s, ctx); return; }
-            if (AreaOr5(ctx) == 3)
+            if (ctx.Player.AreaId != 3)                 // $991D LDA $31 / CMP #$03 / BEQ $9939
             {
                 if ((s.T4B0 & 1) != 0) { IntegrateXPos(s); WalkFaceR(s); }
                 else { IntegrateXNeg(s); WalkFaceL(s); }
@@ -3562,12 +3562,6 @@ namespace Darkwing.Core
             GrabbedWatch(ctx, s);
         }
 
-        /// <summary>$31 area id gate used by a few routines (falls back to 5).</summary>
-        internal static int AreaOr5(EnemyDispatcher ctx)
-        {
-            int a = ctx.Player.AreaId;
-            return a == 0 ? 5 : a;
-        }
 
         /// <summary>Bank6 $A53E: proximity-armed dropper; $A5BF emits two
         /// behavior-6 children at X±$20, Ylo−2, with directions 6/5.</summary>

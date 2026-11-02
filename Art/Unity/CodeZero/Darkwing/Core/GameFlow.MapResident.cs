@@ -179,6 +179,7 @@ namespace Darkwing.Core
                 case 3:
                     if (!_game.TickSceneLoad()) return;
                     if (_mapNewGame) _game.InitializeNewGamePanel();
+                    else _game.RequestEntryReturnToTail(); // $D990 JSR $C8B5, $D993 RTS → $CA43
                     _game.WorldRunning = true; _game.MapScreen = _game.MapChooser = false;
                     _game.Oam.HudActive = true;
                     SetPhase(Phase.Mission); _game.ResidentProcess = null;

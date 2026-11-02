@@ -24,7 +24,7 @@ namespace Darkwing.Core
                 supported = TryMeasureAir01Cycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
             else if (State == 4)
                 supported = TryMeasureState04Cycles(held, pressed, out cycles, out reason);
-            else if (State == 0x0B)
+            else if (State == 0x0B || State == 0x10)
                 supported = TryMeasureAirborne0BCycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
             else if (State == 2)
                 supported = TryMeasureCrouch02Cycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
