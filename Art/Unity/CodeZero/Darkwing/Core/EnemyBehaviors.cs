@@ -1979,6 +1979,13 @@ namespace Darkwing.Core
                 FacePlayerApply(ctx, s);
                 SetAnim(s, 0x4A);
             }
+            HeavyPatrolTimer(s);
+        }
+
+        /// <summary>$9948-$995D: the walk-direction timer. Shared by the hang pass and by every
+        /// drop frame that is not one of the two $0430=8 events ($9988/$998F BNE $9948).</summary>
+        private static void HeavyPatrolTimer(ObjectSystem.Slot s)
+        {
             if (s.T4A0 == 0)
             {
                 s.T4B0 ^= 1;
@@ -2001,7 +2008,9 @@ namespace Darkwing.Core
             {
                 SetAnim(s, 0x4B);
                 s.Health = s.T490;
+                return;
             }
+            HeavyPatrolTimer(s);
         }
 
         private static void SpawnHeavyChild(EnemyDispatcher ctx, ObjectSystem.Slot s)
@@ -2036,76 +2045,69 @@ namespace Darkwing.Core
         /// ($9B6E behavior-1 spawn); projectile hits only below the top (post-processing).</summary>
         private static void FallingSpike(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if ((s.StateLow & 0x0F) == 0)
+            if ((s.StateLow & 0x0F) == 0)                               // $9AC3
             {
                 s.XVelFrac = 0; s.XVelInt = 1;
+                s.StateLow++;                                           // $9ACD
                 s.T480 = 0x18;
-                s.T490 = WalkerDelay[RngE5PlusE4(false) & 0x07]; // $8D2A
-                s.StateLow = 1;
+                s.T490 = WalkerDelay[RngE5PlusE4(false) & 0x07];        // $9AD5 JSR $8D2A
             }
-            if ((s.StateLow & 0x02) == 0)
+            if ((s.StateLow & 0x02) == 0)                               // $9ADB
             {
                 if ((s.Direction & 1) != 0) IntegrateXPos(s); else IntegrateXNeg(s);
                 if (s.T480 == 0)
                 {
                     s.T480 = 0x31;
                     s.Direction ^= 3;
-                    ApplyFacing(s); // $F808
+                    ApplyFacing(s);                                     // $F808
                 }
                 s.T480--;
-                if (s.Flags == 0x50 || s.Flags == 0x10) return;
-                if (s.T490 == 0) { SpikeShatter(s, ctx); return; }
+                if (s.Flags == 0x50 || s.Flags == 0x10) return;         // $9B0A-$9B13
+                if (s.T490 == 0) { SpikeDrip(ctx, s); return; }         // $9B18 BEQ $9B6E
                 s.T490--;
-                if (ProjectileOverlap(ctx, s)) // $9B1D: CC (hit) → shatter anim
+                if (ProjectileOverlap(ctx, s))                          // $9B1D JSR $FAAE, CC = hit
                 {
                     SetAnim(s, 0x64);
-                    s.StateLow |= 0x02;
+                    s.StateLow++;                                       // $9B27 INC $04D0
                 }
                 return;
             }
-            // shatter state ($9B2B)
+            // $9B2B: hit — wait for anim $64 frame 4 / timer 8, then play $65 back to $63.
             if (s.T4A0 == 0)
             {
-                if (s.AnimFrame == 4 && s.AnimTimer == 8)
-                {
-                    s.BehaviorParam = 0x56;
-                    s.T4A0++;
-                }
-                if (s.AnimNumber != 0x65) { SetAnim(s, 0x65); return; }
-                if ((s.AnimFrame ^ s.AnimTimer) == 0)
-                {
-                    SetAnim(s, 0x63);
-                    s.StateLow = (byte)(0x80 | 0);
-                    s.BehaviorParam = 0x4C;
-                    s.T4A0 = 0;
-                }
-                return;
+                if (s.AnimFrame != 4 || s.AnimTimer != 8) return;      // $9B30-$9B3C
+                s.BehaviorParam = 0x56;
+                s.T4A0++;
             }
-            SpikeChunks(ctx, s);
+            if (s.AnimNumber != 0x65) { SetAnim(s, 0x65); return; }     // $9B46-$9B52
+            if ((s.AnimFrame ^ s.AnimTimer) != 0) return;               // $9B53-$9B59
+            SetAnim(s, 0x63);
+            s.StateLow--;                                               // $9B60 DEC $04D0
+            s.BehaviorParam = 0x4C;
+            s.T4A0 = 0;
         }
 
-        private static void SpikeShatter(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            s.T490 = 0;
-            SetAnim(s, 0x64);
-            s.StateLow |= 0x02;
-        }
-
-        private static void SpikeChunks(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        /// <summary>$9B6E-$9BC8: drop one behavior-1 drip (anim $62) beside the spike, then
+        /// re-roll the $0490 delay through $8D2A — also when no slot was free ($9B71 BCS $9BC2).</summary>
+        private static void SpikeDrip(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
             int y = FindFreeSlot(ctx);
-            if (y < 0) return;
-            var t = ctx.Objects.Slots[y];
-            t.Direction = s.Direction;
-            int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFEE) : 0x12; // $8DAB
-            t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y - 2);
-            SpawnInit(ctx, y, 0x62);
-            t.Behavior = 0x01;
-            t.BehaviorParam = 0x0A;
-            t.StateLow = 0x81;
-            t.XVelFrac = 0; t.XVelInt = 2;
-            s.T490 = WalkerDelay[RngE5PlusE4(false) & 0x07];
+            bool carry = true;                                          // $9B71 BCS: no free slot
+            if (y >= 0)
+            {
+                carry = (byte)s.Y >= 2;                                 // $9B98 SEC / SBC #$02
+                var t = ctx.Objects.Slots[y];
+                t.Direction = s.Direction;
+                int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFEE) : 0x12; // $8DAB
+                t.X = (ushort)((short)(s.X + off));
+                t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - 2));     // $9B95-$9BA1, no borrow into $0520
+                SpawnInit(ctx, y, 0x62);
+                t.Behavior = 0x01;
+                t.BehaviorParam = 0x0A;
+                t.StateLow = 0x81;
+                t.XVelFrac = 0; t.XVelInt = 2;
+            }
+            s.T490 = WalkerDelay[RngE5PlusE4(carry) & 0x07];            // $9BC2 JSR $8D2A (ADC, no CLC)
         }
 
         private static bool ProjectileOverlap(EnemyDispatcher ctx, ObjectSystem.Slot s) => ctx.ProjectileOverlapHit(s);
@@ -2134,31 +2136,34 @@ namespace Darkwing.Core
             if (st == 2) { s.T4A0--; if (s.T4A0 == 0) s.StateLow = 1; return; }
             if (st == 3) { if ((s.Direction & 1) != 0) IntegrateXPos(s); else IntegrateXNeg(s); return; }
             if ((s.Direction & 1) != 0) IntegrateXPos(s); else IntegrateXNeg(s);
-            if (s.T480 != 0) { s.T480--; return; }
-            s.StateLow++;
-            if (s.T490 != 0)
+            if (s.T480 == 0)                                // $9A3F
             {
-                PatrollerThrow(ctx, s);
-                return;
+                s.StateLow++;                               // $9A44
+                if (s.T490 != 0)                            // $9A47 BNE $9A60
+                {
+                    PatrollerPartnerCheck(ctx, s);          // $9A60 JSR $9A88
+                    if (s.T4A0 == 0) s.StateLow++;          // $9A68 INC $04D0
+                    else KillSlot(s);                       // $9A6C JMP $FA9A
+                    return;
+                }
+                s.Direction ^= 3;                           // $9A4C-$9A51
+                s.T480 = 0x1F;                              // $9A54
+                s.T490++;                                   // $9A59, then falls into $9A5C
             }
-            if (s.T490 == 0)
-            {
-                s.Direction ^= 3;
-                s.T480 = 0x1F;
-                s.T490++;
-            }
+            s.T480--;                                       // $9A5C DEC $0480
         }
 
-        private static void PatrollerThrow(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        /// <summary>$9A88: counts live slots 15..5 holding behavior $1D whose $0510 (low Y byte
+        /// only) equals this one's; exactly one partner gives T4A0 = $FF, any other count 0.</summary>
+        private static void PatrollerPartnerCheck(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            // $9A88: find a behavior-1D partner at the same Y → T4A0 = FF (skip)
+            int count = 0;
             for (int i = 15; i >= 5; i--)
             {
                 var t = ctx.Objects.Slots[i];
-                if (!t.Active) continue;
-                if (t.Behavior == 0x1D && t.Y == s.Y) { s.T4A0 = 0xFF; return; }
+                if (t.Active && t.Behavior == 0x1D && (byte)t.Y == (byte)s.Y) count++;
             }
-            s.T4A0 = 0;
+            s.T4A0 = (byte)(count == 1 ? 0xFF : 0);
         }
 
         /// <summary>bank6 $9F4C behaviors 21/22: vine snapper. Aggro |dx| < $10, |dy| < $17
@@ -2204,34 +2209,37 @@ namespace Darkwing.Core
                 s.StateLow = 1;
                 s.T4A0 = (byte)0x9B;
             }
-            if (s.T480 != 0)
+            if (s.T480 != 0)                                       // $9BE5
             {
-                if (DistX(ctx, s) < 0x10 && DistY(ctx, s) < 0x12)
+                if (DistX(ctx, s) < 0x10 && DistY(ctx, s) < 0x12)  // $9BEA-$9BF6
                 {
-                    MoveY(s); // $F539 rise
-                    s.T480--;
-                    ctx.Player.Y = (ushort)(ctx.Player.Y + 1); // carry the player up
+                    IntegrateYRideSlot(s);                          // $9BF8 JSR $F539: sinks
+                    s.T480--;                                       // $9BFB
+                    // $9BFE-$9C15: the rider's $0460 += 0 and $0510 += 1 with the $F0 radix
+                    // folded into the low byte only; $0520 is not touched.
+                    var p = ctx.Player;
+                    int low = (byte)p.Y + 1;
+                    if (low >= 0xF0) low += 0x10;
+                    p.Y = (ushort)((p.Y & 0xFF00) | (low & 0xFF));
                 }
                 return;
             }
-            if (s.T4B0 == 0)
+            if (s.T4B0 == 0)                                        // $9C19
             {
-                bool found = SinkerScan(ctx, s);
-                if (!found) { s.T4A0++; return; }
-                s.T4A0 = (byte)0x9B;
+                if (SinkerScan(ctx, s)) s.T4A0 = (byte)0x9B;        // $9C21 BNE $9C29 (none live)
+                else s.T4A0++;                                      // $9C23
+                s.T4B0++;                                           // $9C2E
             }
-            s.T4B0++;
-            if (DistX(ctx, s) >= 0x10)
+            // $9C31-$9C49: with the player close, only a falling player lets the timer run.
+            if (DistX(ctx, s) < 0x10 && ctx.Player.YVelInt < 0) return;
+            if (s.T490 != 5)                                        // $9C38-$9C3D
             {
-                if (s.T490 == 5) return;
-                IntegrateYSub(s); // $F55E sink
+                IntegrateYSub(s);                                   // $9C3F JSR $F55E rise
                 s.T490++;
                 return;
             }
-            if (ctx.Player.YVelInt >= 0) return;
-            if (s.T490 != 5) return;
-            s.T480 = 5; s.T490 = 0; s.T4B0 = 0;
-            if (s.T4A0 >= (byte)0x9E) s.T4A0 = (byte)0x9B;
+            s.T480 = 5; s.T490 = 0; s.T4B0 = 0;                     // $9C4C-$9C56
+            if (s.T4A0 >= (byte)0x9E) s.T4A0 = (byte)0x9B;          // $9C59-$9C63
         }
 
         private static bool SinkerScan(EnemyDispatcher ctx, ObjectSystem.Slot s)
@@ -2251,76 +2259,95 @@ namespace Darkwing.Core
         {
             switch (s.StateLow & 0x0F)
             {
-                case 0: // $9C9D: scan for a behavior-23 partner, then init
-                    DiverScan(ctx, s);
+                case 0: // $9C9D
+                    DiverWait(ctx, s);
                     break;
                 case 1: // $9CDD rise
-                    s.T490--;
-                    if (s.T490 == 0) s.StateLow = 2;
-                    else IntegrateYSub(s);
+                    if (--s.T490 == 0) { s.StateLow++; return; }
+                    IntegrateYSub(s);                          // $9CE6 JSR $F55E
                     break;
-                case 2: // $9CEA wait → surface
-                    if (s.T480 == 0) { s.XVelFrac = 0; s.XVelInt = 1; s.StateLow = 3; return; }
-                    DiverScan(ctx, s);
-                    break;
-                case 3: // $9D01 surface burst: probe up ($40=0,$41=2)
-                    if (Probe(ctx, s, 0, 2) != 0)
-                    {
-                        s.YVelFrac = (byte)0x80; s.YVelInt = 0;
-                        s.StateLow = 4;
-                        return;
-                    }
-                    IntegrateXPos(s);
-                    DiverTail(s, ctx);
-                    break;
-                case 4: // $9D25 submerge
+                case 2: // $9CEA: a carried player ($0480 != 0) starts the ride
                     if (s.T480 != 0)
                     {
-                        ctx.Player.State = 1; // $F607 knockback path
+                        s.XVelFrac = 0; s.XVelInt = 1;
+                        s.StateLow++;
+                        return;
+                    }
+                    DiverCatch(ctx, s);                        // $9CFD JSR $9D3A
+                    break;
+                case 3: // $9D01: ride right until the $40=0/$41=2 probe hits
+                    if (Probe(ctx, s, 0, 2) != 0)
+                    {
+                        s.YVelFrac = 0x80; s.YVelInt = 0;
+                        s.StateLow++;
+                        return;
+                    }
+                    IntegrateXPos(s);                          // $9D1E JSR $F4FD
+                    DiverCatch(ctx, s);                        // $9D21 JSR $9D3A
+                    break;
+                case 4: // $9D25 submerge, dropping a still-carried player
+                    if (s.T480 != 0)
+                    {
+                        ctx.Player.YVelFrac = 0xAB; ctx.Player.YVelInt = -1; // $9D2A JSR $F607
+                        ctx.Player.State = 1;                  // $9D2D-$9D2F
                         s.T480 = 0;
                     }
-                    IntegrateYSub(s);
+                    IntegrateYSub(s);                          // $9D36 JSR $F55E
                     break;
             }
         }
 
-        private static void DiverScan(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        /// <summary>$9C9D-$9CDC: the first live slot found from 15 down to 5 decides. With the
+        /// diver's own anim already $9E it initialises; otherwise the scan copies a behavior-23
+        /// slot's $04A0 into its anim and keeps looking past every other live slot.</summary>
+        private static void DiverWait(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
             for (int i = 15; i >= 5; i--)
             {
                 var t = ctx.Objects.Slots[i];
-                if (!t.Active) continue;
-                if (t.Behavior != 0x23) continue;
-                SetAnim(s, t.Health);
+                if (!t.Active) continue;                       // $9CA2 BMI
+                if (s.AnimNumber == 0x9E)                      // $9CAD
+                {
+                    s.T480 = 0; s.T4B0 = 0;                    // $9CBF-$9CC4
+                    s.YVelInt = 0; s.YVelFrac = 0x80;          // $9CC7-$9CCC
+                    s.T490 = 0x80; s.T4A0 = 1;                 // $9CD1-$9CD6
+                    s.StateLow++;                              // $9CD9
+                    return;
+                }
+                if (t.Behavior != 0x23) continue;              // $9CB4
+                SetAnim(s, t.T4A0);                            // $9CB8 LDA $04A0,Y / JSR $FA6C
                 return;
             }
         }
 
-        private static void DiverTail(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        /// <summary>$9D3A-$9DB2: every $04A0 frames a falling player close above the diver is
+        /// caught (state 4, placed $10 below on the low $0510 byte, $0560=$FF); a fresh Down
+        /// press drops off instead and blocks the catch for $1E frames.</summary>
+        private static void DiverCatch(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            s.T4A0--;
-            if (s.T4A0 != 0) return;
-            if (ctx.Player.YVelInt < 0)
+            if (--s.T4A0 != 0) return;                        // $9D3A-$9D3D
+            var p = ctx.Player;
+            if (p.YVelInt >= 0) { s.T4A0 = 1; return; }        // $9D3F BPL $9D9E
+            s.T480 = 0;                                        // $9D44
+            if (p.PressedThisFrame == 0x04)                    // $9D49-$9D4D
             {
-                s.T480 = 0;
-                if (ctx.Player.State == 7) { s.T4A0 = 1; return; }
-                if (DistX(ctx, s) < 8)
-                {
-                    s.T4B0 = (byte)ctx.Player.Y;
-                    int py = ctx.Player.Y - 0x10;
-                    ctx.Player.Y = (ushort)py;
-                    if (DistY(ctx, s) < 0x11)
-                    {
-                        ctx.Player.State = 4;
-                        ctx.Player.X = s.X;
-                        ctx.Player.Y = (ushort)(s.Y + 0x10);
-                        ctx.Player.YVelInt = -1;
-                        s.T480 = 1;
-                    }
-                    else ctx.Player.Y = (ushort)s.T4B0;
-                }
+                s.T4A0 = 0x1E; p.State = 1; s.T480 = 0;        // $9DA4-$9DAF
+                return;
             }
-            s.T4A0 = 1;
+            if (p.State == 0x07 || DistX(ctx, s) >= 8)         // $9D4F-$9D5A
+            { s.T4A0 = 1; return; }
+            byte saved = (byte)p.Y;                            // $9D5C STA $04B0,X
+            s.T4B0 = saved;
+            p.Y = (ushort)((p.Y & 0xFF00) | (byte)(saved - 0x10)); // $9D62-$9D65
+            int dy = DistY(ctx, s);                            // $9D68 JSR $F919
+            p.Y = (ushort)((p.Y & 0xFF00) | saved);            // $9D6B-$9D6E
+            if (dy >= 0x11) { s.T4A0 = 1; return; }            // $9D71
+            p.State = 0x04;                                    // $9D75-$9D77
+            p.X = s.X;                                         // $9D79-$9D88 ($0500/$04F0)
+            p.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y + 0x10)); // $9D7F/$9D8B-$9D91
+            s.T480 = 1;                                        // $9D94-$9D96
+            p.YVelInt = -1;                                    // $9D99-$9D9B ($0550 kept)
+            s.T4A0 = 1;                                        // $9D9E
         }
 
         /// <summary>$9DBD behavior 2A: floating mine — wait for |dx| < $40 → arm;

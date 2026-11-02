@@ -314,6 +314,9 @@ namespace Darkwing.Core
         /// and the first fall tick is frame 17397.</summary>
         private bool _entryReturnPending;
         public void RequestEntryReturnToTail() => _entryReturnPending = true;
+        /// <summary>The $E388 section load in progress was entered from the death resolve
+        /// ($D466), not from the $CA6E door request.</summary>
+        private bool _sectionAfterDeath;
         private bool _chrPending;
         private byte _fadeLevel;    // $0F fade level ($30 → $20 → $10 → $00)
         private byte _fadeDelta;    // $0D per-step delta ($F0 = fade in from black)
@@ -1405,6 +1408,17 @@ namespace Darkwing.Core
                     Frame++;
                     return;
                 }
+                if (_sectionAfterDeath)
+                {
+                    // $D466 JSR $E388 returns into $D469 JMP $FF06: the fade-exit frame is a
+                    // bare yield, and the resume RTS-es from $CAFC into $CA43 on the next one
+                    // (C reference: $0F=$F0 at 29528 with RNG/anim held, both tick at 29529).
+                    _sectionAfterDeath = false;
+                    _entryReturnPending = true;
+                    Ppu.Render(Framebuffer);
+                    Frame++;
+                    return;
+                }
                 // $E388 RTS-ed into $CA75: the player dispatcher ($CAFC → $CB41) already
                 // ran its pass of this frame, only the world services are left.
                 RunWorldServices();
@@ -1473,12 +1487,13 @@ namespace Darkwing.Core
             // spawner, door check and animation engine are all skipped for that frame.
             if (_entryReturnPending)
             {
-                // The $D993 RTS lands on $CA43: the head and $CAFC belong to the dispatcher pass
-                // that ran the map, so only the tail below runs. The head would be inert anyway:
-                // $C9B9/$CA1F both skip Select and Start while $50 = $09.
+                // The $D993 RTS (map) or the $D469 yield (checkpoint respawn) lands on $CA43: the
+                // head and $CAFC belong to the dispatcher pass that ran the loader, so only the
+                // tail below runs. The head would be inert anyway: $C9B9/$CA1F both skip Select
+                // and Start while $50 = $09 or $12.
                 _entryReturnPending = false;
                 LastMissionHeadCycles = -1;
-                MissionHeadTimingUnsupported = "CA43 return from the resident map does not enter CAE2";
+                MissionHeadTimingUnsupported = "CA43 return from a resident loader does not enter CAE2";
             }
             else if ((Objects.Slots[0].StateLow & 0x80) != 0)
             {
@@ -1516,7 +1531,13 @@ namespace Darkwing.Core
                 {
                     byte id = Player.SectionReloadRequest;  // $D466 JSR $E388
                     Player.SectionReloadRequest = 0xFF;
-                    LoadSection(id);
+                    // $E38A JSR $C248: the checkpoint respawn fades out through $C276 like a door
+                    // before any descriptor is written; the first ramp lands in this frame
+                    // (C reference 20261031T021326Z: death 29483, $0F=$10 at 29484, $50 at 29500).
+                    _sectionRequested = id;
+                    _sectionFadeStage = 1;
+                    _sectionAfterDeath = true;
+                    BeginResidentFade(false);
                 }
                 Frame++;
                 return;

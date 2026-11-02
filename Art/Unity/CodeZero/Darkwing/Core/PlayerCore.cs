@@ -1286,19 +1286,14 @@ namespace Darkwing.Core
                 return;
             }
 
-            if ((pressed & 0x80) != 0) // A pressed → jump ($CBB7 → JMP $CD0E)
+            if ((pressed & 0x80) != 0) // A pressed → jump ($CBB7-$CBCB)
             {
                 YVelInt = 4; YVelFrac = 0xE5;
                 State = 1;
-                if (Objects != null)
-                {
-                    var sj = Objects.Slots[0];
-                    sj.AnimNumber = (byte)(((held & 0x08) != 0) ? 0x0D : 0x11); // jump / reach-up
-                    sj.AnimFrame = 0;
-                    sj.AnimTimer = 0;
-                }
-                VerticalPhysics(held, pressed); // impulse integrates in the same frame
-                AirborneControl(held);
+                // $CBCB JMP $CD0E: the air handler serves the impulse frame itself — steering,
+                // the up/reach latch, an A+B shot ($CD2C-$CD3B), the vertical service and the
+                // $CDBE anim write all happen in this frame.
+                AirState(held, pressed);
                 return;
             }
 
