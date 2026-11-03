@@ -23,9 +23,9 @@ public static class NativeMission1Setup
     const string Art=Root+"/Art/Mission1";
     const string Physical="Art/Unity/CodeZero/NativeLevel";
     const string ScenePath="Assets/Art/Scenes/Test Scene.unity";
-    class Level { public int gridWidth,gridHeight; public Point start; public Room[] rooms; public Point[] hooks,levers;public int[] background; }
-    class Point {public float x,y;}
-    class Room {public int index,roomId,row,column,flag;public int[] metatiles,types;}
+    class Level { public Point start{get;set;} public Room[] rooms{get;set;} public Point[] hooks{get;set;} public Point[] levers{get;set;} public int[] background{get;set;} }
+    class Point {public float x{get;set;}public float y{get;set;}}
+    class Room {public int index{get;set;}public int roomId{get;set;}public int row{get;set;}public int column{get;set;}public int[] metatiles{get;set;}public int[] types{get;set;}}
     static Level Load()=>JsonConvert.DeserializeObject<Level>(File.ReadAllText(Physical+"/Art/Mission1/level.json"));
     static Vector2 World(float x,float y)=>new Vector2(x/16,-y/16);
     static Transform Group(string name,Transform parent){var go=new GameObject(name);go.transform.SetParent(parent,false);return go.transform;}
@@ -38,13 +38,14 @@ public static class NativeMission1Setup
         if(scene.path!=ScenePath)throw new Exception("Open Test Scene; other scenes will not be modified.");
         Directory.CreateDirectory("Art/Temp/native-mission1");
         if(scene.isDirty)EditorSceneManager.SaveScene(scene);
-        File.Copy(ScenePath,"Art/Temp/native-mission1/Test Scene.before.unity",true);
+        if(!File.Exists("Art/Temp/native-mission1/Test Scene.before.unity"))File.Copy(ScenePath,"Art/Temp/native-mission1/Test Scene.before.unity");
         Directory.CreateDirectory(Physical+"/Prefabs");Directory.CreateDirectory(Physical+"/Tiles");
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         var level=Load();
         var sprites=ImportAtlas();
         var repeat=ImportSingle("platform-repeat.png");var hookSprite=ImportSingle("hook.png");
         var offSprite=ImportSingle("lever-off.png");var onSprite=ImportSingle("lever-on.png");
+        var citySprite=ImportSingle("city-repeat.png");
         material=AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Characters/DDuck/Materials/DDuck Sprite.mat");
         if(!material)throw new Exception("DDuck unlit sprite material missing");
         var tiles=new Tile[256];
@@ -77,6 +78,8 @@ public static class NativeMission1Setup
         var hooksRoot=Group("Hooks",root.transform);
         var leversRoot=Group("Levers and Revealed Platforms",root.transform);
         var flowRoot=Group("Route and Checkpoints",root.transform);
+        var skyRoot=Group("Parallax — Sky and Moon (10%)",root.transform);
+        var cityRoot=Group("Parallax — Distant City (40%)",root.transform);
         int solids=0,platforms=0,removedSpikes=0;
         var allPlatforms=new List<NativeTiledPlatform>();
         foreach(var room in level.rooms)
@@ -84,6 +87,8 @@ public static class NativeMission1Setup
             var group=Group($"Room {room.roomId:X2} — row {room.row} column {room.column}",roomsRoot);
             var grid=group.gameObject.AddComponent<Grid>();
             var background=Map("Background — no collision",group,0);
+            var sky=Map($"Sky R{room.roomId:X2} ({room.row},{room.column})",skyRoot,-20);
+            sky.transform.SetParent(Group("Sky Grid "+room.index,skyRoot),false);sky.transform.parent.gameObject.AddComponent<Grid>();
             var ground=Map("Ground — original artwork",group,2);
             var collisionRoot=Group("Ground Colliders",group);
             var solid=new bool[15,16];
@@ -97,7 +102,11 @@ public static class NativeMission1Setup
                 if(type==4){removedSpikes++;continue;}
                 if(type==1||hook||lever)continue;
                 bool isSolid=type==2||type==3;
-                (isSolid?ground:background).SetTile(cell,tiles[mid]);
+                bool city=(mid>=0xA0&&mid<=0xBF)||mid==0x90||mid==0x91||mid==0x92||mid==0x98||mid==0x99||mid==0x9A;
+                if(!isSolid&&city)continue; // Roof caps travel with the city, not the sky.
+                bool distant=mid==0x93||mid==0x94||mid==0x96||mid==0x97||mid==0x9B||mid==0x9C||mid==0x9D||mid==0x9E;
+                var target=isSolid?ground:distant?sky:background;
+                target.SetTile(cell,tiles[mid]);
                 solid[y,x]=isSolid;
             }
             // Greedy rectangles keep the ground editable and avoid thousands of tiny colliders.
@@ -160,7 +169,15 @@ public static class NativeMission1Setup
         cam.orthographic=true;cam.orthographicSize=7.5f;cam.backgroundColor=new Color(level.background[0]/255f,level.background[1]/255f,level.background[2]/255f);
         var follow=cam.GetComponent<NativeFollowCamera>()??cam.gameObject.AddComponent<NativeFollowCamera>();
         follow.Target=actor.transform;follow.WorldBounds=new Bounds(new Vector3(136,-30,0),new Vector3(272,60,1));follow.SnapToTarget();
+        skyRoot.gameObject.AddComponent<NativeParallaxLayer>().Configure(cam.transform,.1f,.1f);
+        var skyline=new GameObject("Repeating Skyline — Source City Artwork");skyline.transform.SetParent(cityRoot);
+        skyline.transform.position=new Vector3(136,-56,0);var skylineRenderer=skyline.AddComponent<SpriteRenderer>();
+        skylineRenderer.sprite=citySprite;skylineRenderer.sharedMaterial=material;skylineRenderer.sortingOrder=-10;
+        skylineRenderer.drawMode=SpriteDrawMode.Tiled;skylineRenderer.size=new Vector2(600,8);
+        cityRoot.gameObject.AddComponent<NativeParallaxLayer>().Configure(cam.transform,.4f,.15f);
         EditorUtility.SetDirty(follow);
+        foreach(var component in root.GetComponentsInChildren<Component>(true))
+            if(component&&PrefabUtility.IsPartOfPrefabInstance(component))PrefabUtility.RecordPrefabInstancePropertyModifications(component);
         EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
         var result=new{status="PASS",rooms=level.rooms.Length,groundRectangles=solids,platforms,hooks=level.hooks.Length,levers=level.levers.Length,revealedPlatforms=revealed,removedSpikeMetatiles=removedSpikes,scene=scene.path};
         File.WriteAllText("Art/Temp/native-mission1/build.json",JsonConvert.SerializeObject(result,Formatting.Indented));
@@ -183,7 +200,7 @@ public static class NativeMission1Setup
         var platforms=root.GetComponentsInChildren<NativeTiledPlatform>(true);
         var hooks=root.GetComponentsInChildren<DDuckHook>();
         var levers=root.GetComponentsInChildren<NativeLever>();
-        if(tiles.Length!=Load().rooms.Length*2)throw new Exception("Room layer count mismatch");
+        if(tiles.Length!=Load().rooms.Length*3)throw new Exception("Room layer count mismatch");
         foreach(var tilemap in tiles)
         {
             foreach(var pos in tilemap.cellBounds.allPositionsWithin)
@@ -228,6 +245,14 @@ public static class NativeMission1Setup
             lever.Activate();await Task.Delay(50);
             check(lever.Activated&&lever.Targets.All(p=>p.Visible&&p.GetComponent<BoxCollider2D>().enabled),"lever reveals collider and artwork",lever.Targets.Length);
             lever.Activate();check(lever.Targets.Length==2,"lever activation idempotent",lever.Targets.Length);
+            lever.ResetLever();
+            actor.Body.position=(Vector2)lever.transform.position+Vector2.left*.8f;actor.Body.linearVelocity=Vector2.zero;
+            await Task.Delay(80);keys(new[]{Key.E});await Task.Delay(50);keys(Array.Empty<Key>());
+            check(lever.Activated,"Input System interaction activates nearby lever",lever.Activated);lever.ResetLever();
+            var projectileAsset=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Characters/DDuck/Prefabs/DDuck Gas Projectile.prefab");
+            var shot=UnityEngine.Object.Instantiate(projectileAsset,(Vector2)lever.transform.position+Vector2.left*2,Quaternion.identity).GetComponent<DDuckProjectile>();
+            shot.Launch(actor,1);await Task.Delay(180);
+            check(lever.Activated,"real projectile activates lever trigger",lever.Activated);
             var platform=lever.Targets[0];float length=platform.Length;platform.Length=5;platform.Refresh();
             check(platform.GetComponent<SpriteRenderer>().size.x==5&&platform.GetComponent<BoxCollider2D>().size.x==5,"prefab resizes collider and tiled artwork",platform.GetComponent<SpriteRenderer>().size.ToString());
             platform.Length=length;platform.Refresh();
@@ -235,16 +260,25 @@ public static class NativeMission1Setup
             var copy=UnityEngine.Object.Instantiate(platform,new Vector3(-20,10,0),Quaternion.identity);copy.SetVisible(true);copy.Length=6;copy.Refresh();
             actor.Body.position=new Vector2(-20,12);actor.Body.linearVelocity=Vector2.zero;await Task.Delay(450);
             check(actor.Grounded&&actor.Body.position.y>11,"land on native platform",actor.Body.position.ToString());
-            actor.Body.position=new Vector2(-20,8);actor.Body.linearVelocity=new Vector2(0,DDuckController.JumpSpeed);keys(new[]{Key.Space});await Task.Delay(150);
+            keys(new[]{Key.Space});await Task.Delay(30);actor.Body.position=new Vector2(-20,8);actor.Body.linearVelocity=new Vector2(0,DDuckController.JumpSpeed);await Task.Delay(150);
             check(actor.Body.position.y>9.7f,"jump through one-way underside",actor.Body.position.ToString());keys(Array.Empty<Key>());
             UnityEngine.Object.Destroy(copy.gameObject);
-            var hook=UnityEngine.Object.FindObjectsByType<DDuckHook>().First(h=>h.transform.position.x<20);
+            // The leftmost source hook hangs over open ground. Upper hooks can sit
+            // beside solid ledges, making a teleported actor immediately grounded.
+            var hook=UnityEngine.Object.FindObjectsByType<DDuckHook>().OrderBy(h=>h.transform.position.x).First();
             actor.Body.position=hook.Anchor-DDuckController.HookGripOffset-new Vector2(0,.1f);actor.Body.linearVelocity=Vector2.down;
             await Task.Delay(200);check(actor.Hanging&&actor.AnimationId==0x0B,"original hook is separate native object",actor.AnimationId);
             keys(new[]{Key.Space});await Task.Delay(80);check(!actor.Hanging,"release imported hook",actor.Hanging);keys(Array.Empty<Key>());
             actor.Respawn();await Task.Delay(100);actor.Body.position=new Vector2(actor.Body.position.x,-66);await Task.Delay(100);
             check(actor.Health==4&&actor.Body.position.y>-60,"pit respawns at checkpoint",actor.Body.position.ToString());
             var follow=Camera.main.GetComponent<NativeFollowCamera>();check(follow.Target==actor.transform,"camera follows actor",follow.Target.name);
+            var sky=GameObject.Find("Parallax — Sky and Moon (10%)");var city=GameObject.Find("Parallax — Distant City (40%)");
+            var cam=Camera.main.transform;follow.enabled=false;var oldCamera=cam.position;await Task.Delay(30);
+            var oldSky=sky.transform.position;var oldCity=city.transform.position;
+            cam.position=oldCamera+new Vector3(10,4,0);await Task.Delay(80);
+            check(Vector3.Distance(sky.transform.position-oldSky,new Vector3(9,3.6f,0))<.05f,"sky parallax speed",(sky.transform.position-oldSky).ToString());
+            check(Vector3.Distance(city.transform.position-oldCity,new Vector3(6,3.4f,0))<.05f,"city separate parallax speed",(city.transform.position-oldCity).ToString());
+            cam.position=oldCamera;follow.enabled=true;
             var result=new{status="PASS",checks};var json=JsonConvert.SerializeObject(result,Formatting.Indented);File.WriteAllText("Art/Temp/native-mission1/playmode.json",json);return json;
         }
         catch(Exception ex){File.WriteAllText("Art/Temp/native-mission1/playmode.json",JsonConvert.SerializeObject(new{status="FAIL",checks,error=ex.Message},Formatting.Indented));throw;}
@@ -254,13 +288,12 @@ public static class NativeMission1Setup
     static GameObject CreateHookPrefab(Sprite sprite)
     {
         var go=new GameObject("Hook");var sr=go.AddComponent<SpriteRenderer>();sr.sprite=sprite;sr.sharedMaterial=material;sr.sortingOrder=5;
-        var c=go.AddComponent<CircleCollider2D>();c.radius=.36f;c.isTrigger=true;go.AddComponent<DDuckHook>();
+        var c=go.AddComponent<CircleCollider2D>();c.radius=.55f;c.isTrigger=true;go.AddComponent<DDuckHook>();
         var asset=PrefabUtility.SaveAsPrefabAsset(go,Root+"/Prefabs/Hook.prefab");UnityEngine.Object.DestroyImmediate(go);return asset;
     }
     static GameObject CreateLeverPrefab(Sprite off,Sprite on)
     {
         var go=new GameObject("Lever");var sr=go.AddComponent<SpriteRenderer>();sr.sprite=off;sr.sharedMaterial=material;sr.sortingOrder=5;
-        var box=go.AddComponent<BoxCollider2D>();box.isTrigger=true;box.size=new Vector2(2.5f,2.5f);
         go.AddComponent<NativeLever>().Configure(Array.Empty<NativeTiledPlatform>(),off,on);
         var asset=PrefabUtility.SaveAsPrefabAsset(go,Root+"/Prefabs/Lever.prefab");UnityEngine.Object.DestroyImmediate(go);return asset;
     }
@@ -275,9 +308,47 @@ public static class NativeMission1Setup
     {
         string path=Art+"/"+file;var importer=(TextureImporter)AssetImporter.GetAtPath(path);
         importer.textureType=TextureImporterType.Sprite;importer.spriteImportMode=SpriteImportMode.Single;importer.spritePixelsPerUnit=16;
-        importer.spriteMeshType=SpriteMeshType.FullRect;importer.filterMode=FilterMode.Point;importer.mipmapEnabled=false;
+        var settings=new TextureImporterSettings();importer.ReadTextureSettings(settings);settings.spriteMeshType=SpriteMeshType.FullRect;importer.SetTextureSettings(settings);
+        importer.filterMode=FilterMode.Point;importer.mipmapEnabled=false;
         importer.textureCompression=TextureImporterCompression.Uncompressed;importer.alphaIsTransparency=true;importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+    public static async Task<string> CapturePreview()
+    {
+        if(!EditorApplication.isPlaying)throw new Exception("Capture the live Play Mode scene");
+        var camera=Camera.main;var follow=camera.GetComponent<NativeFollowCamera>();
+        var initial=camera.transform.position;bool enabled=follow.enabled;follow.enabled=false;
+        var samples=new[]{new Vector2(13.333f,-52.5f),new Vector2(88,-37.5f),new Vector2(142,-22.5f),new Vector2(229,-37.5f),new Vector2(248,-22.5f)};
+        var previous=camera.targetTexture;
+        try
+        {
+            for(int i=0;i<samples.Length;i++)
+            {
+                camera.transform.position=new Vector3(samples[i].x,samples[i].y,initial.z);await Task.Delay(100);
+                var target=RenderTexture.GetTemporary(1280,720,24);
+                var oldActive=RenderTexture.active;
+                try
+                {
+                    camera.targetTexture=target;camera.Render();RenderTexture.active=target;
+                    var image=new Texture2D(1280,720,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,1280,720),0,0);image.Apply();
+                    File.WriteAllBytes($"Art/Temp/native-mission1/section-{i}.png",image.EncodeToPNG());UnityEngine.Object.Destroy(image);
+                }
+                finally {camera.targetTexture=previous;RenderTexture.active=oldActive;RenderTexture.ReleaseTemporary(target);}
+            }
+        }
+        finally {camera.transform.position=initial;follow.enabled=enabled;}
+        return "PASS five live scene camera captures; not a recorded traversal";
+    }
+    public static string FinishAuthoring()
+    {
+        if(EditorApplication.isPlaying)throw new Exception("Stop Play before finishing");
+        PlayerSettings.runInBackground=false;
+        // Only this task's accidental Pipeline capture; canonical scratch lives in Art/Temp.
+        if(AssetDatabase.IsValidFolder("Assets/Art/Temp/native-mission1"))AssetDatabase.DeleteAsset("Assets/Art/Temp/native-mission1");
+        if(Directory.Exists("Assets/Art/Temp")&&!Directory.EnumerateFileSystemEntries("Assets/Art/Temp").Any())AssetDatabase.DeleteAsset("Assets/Art/Temp");
+        AssetDatabase.SaveAssets();
+        EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);
+        return VerifyStructure();
     }
     static Sprite[] ImportAtlas()
     {
@@ -291,7 +362,7 @@ public static class NativeMission1Setup
         for(int i=0;i<256;i++)
         {
             string name=$"M{i:X2}";string hash;using(var md5=MD5.Create())hash=BitConverter.ToString(md5.ComputeHash(Encoding.UTF8.GetBytes(path+name))).Replace("-","").ToLowerInvariant();
-            rects.Add(new SpriteRect{name=name,rect=new Rect((i%16)*16,240-(i/16)*16,16,16),alignment=SpriteAlignment.Center,pivot=new Vector2(.5f,.5f),spriteID=new GUID(hash)});
+            rects.Add(new SpriteRect{name=name,rect=new Rect((i%16)*20+2,302-(i/16)*20,16,16),alignment=SpriteAlignment.Center,pivot=new Vector2(.5f,.5f),spriteID=new GUID(hash)});
         }
         provider.SetSpriteRects(rects.ToArray());var names=provider.GetDataProvider<ISpriteNameFileIdDataProvider>();
         if(names==null)throw new Exception("Stable sprite ID provider missing");names.SetNameFileIdPairs(rects.Select(r=>new SpriteNameFileIdPair(r.name,r.spriteID)));

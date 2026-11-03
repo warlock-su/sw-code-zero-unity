@@ -98,15 +98,22 @@ namespace CodeZero.NativeLevel
             m_Collider.enabled = m_Visible;
         }
 
-        private void Awake()
+        private void Start()
         {
             Refresh();
         }
 
         private void OnValidate()
         {
-            Refresh();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall -= RefreshAfterValidation;
+            UnityEditor.EditorApplication.delayCall += RefreshAfterValidation;
+#endif
         }
+
+#if UNITY_EDITOR
+        private void RefreshAfterValidation() { if (this != null) Refresh(); }
+#endif
 
         private void EnsureComponents()
         {

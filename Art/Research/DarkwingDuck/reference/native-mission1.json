@@ -1,0 +1,291 @@
+{
+  "schema": 1,
+  "date": "2026-11-03",
+  "task": "ZERO-97",
+  "runtimeTask": "ZERO-98",
+  "humanTest": "ZERO-99",
+  "branch": "codex/native-mission1",
+  "sourceBase": "4eb8674",
+  "runtimeAuthor": "Qoder, bu.qoder@beholder.learn.su",
+  "integrationAuthor": "Codex, sh.codex@beholder.learn.su",
+  "unity": "6000.6.5f1",
+  "pipeline": "0.9.1-exp.1",
+  "rom": {
+    "path": "Art/Darkwing Duck (USA).nes",
+    "sha256": "1271dce8678ffc261e2c05cc785ae53e29ac1f9ecf6265a4265bed825abb0a00",
+    "verifiedBackup": "D:/Art/SW Code Zero Unity - Git Backups/20261031-ZERO77-drop-health-main-final/files/Art/Darkwing Duck (USA).nes",
+    "currentAndBackupMatch": true
+  },
+  "build": {
+    "status": "PASS",
+    "rooms": 23,
+    "groundRectangles": 113,
+    "platforms": 36,
+    "hooks": 28,
+    "levers": 4,
+    "revealedPlatforms": 8,
+    "removedSpikeMetatiles": 42,
+    "scene": "Assets/Art/Scenes/Test Scene.unity"
+  },
+  "structure": {
+    "status": "PASS",
+    "rooms": 23,
+    "layers": 69,
+    "platforms": 44,
+    "hooks": 28,
+    "levers": 4,
+    "spikes": 0,
+    "enemies": 0
+  },
+  "runtime": {
+    "status": "PASS",
+    "checks": [
+      {
+        "name": "game advances",
+        "pass": true,
+        "detail": 178
+      },
+      {
+        "name": "spawn lands on original bridge",
+        "pass": true,
+        "detail": "(2.75, -52.24)"
+      },
+      {
+        "name": "keyboard movement on imported ground",
+        "pass": true,
+        "detail": 1.46249962
+      },
+      {
+        "name": "jump uses Physics2D",
+        "pass": true,
+        "detail": 12.7294922
+      },
+      {
+        "name": "lever starts with hidden platforms",
+        "pass": true,
+        "detail": 2
+      },
+      {
+        "name": "lever reveals collider and artwork",
+        "pass": true,
+        "detail": 2
+      },
+      {
+        "name": "lever activation idempotent",
+        "pass": true,
+        "detail": 2
+      },
+      {
+        "name": "Input System interaction activates nearby lever",
+        "pass": true,
+        "detail": true
+      },
+      {
+        "name": "real projectile activates lever trigger",
+        "pass": true,
+        "detail": true
+      },
+      {
+        "name": "prefab resizes collider and tiled artwork",
+        "pass": true,
+        "detail": "(5.00, 1.00)"
+      },
+      {
+        "name": "land on native platform",
+        "pass": true,
+        "detail": "(-20.00, 11.27)"
+      },
+      {
+        "name": "jump through one-way underside",
+        "pass": true,
+        "detail": "(-20.00, 9.94)"
+      },
+      {
+        "name": "original hook is separate native object",
+        "pass": true,
+        "detail": 11
+      },
+      {
+        "name": "release imported hook",
+        "pass": true,
+        "detail": false
+      },
+      {
+        "name": "pit respawns at checkpoint",
+        "pass": true,
+        "detail": "(2.75, -51.16)"
+      },
+      {
+        "name": "camera follows actor",
+        "pass": true,
+        "detail": "DDuck"
+      },
+      {
+        "name": "sky parallax speed",
+        "pass": true,
+        "detail": "(9.00, 3.60, 0.00)"
+      },
+      {
+        "name": "city separate parallax speed",
+        "pass": true,
+        "detail": "(6.00, 3.40, 0.00)"
+      }
+    ]
+  },
+  "presentation": {
+    "skyXY": [
+      0.1,
+      0.1
+    ],
+    "cityXY": [
+      0.4,
+      0.15
+    ],
+    "metatileContentPixels": 16,
+    "atlasStridePixels": 20,
+    "atlasExtrusionPixels": 2,
+    "captures": [
+      {
+        "path": "native-mission1/section-0.png",
+        "sha256": "264007a21bf58d90082587ecbabd651807c489965dc9e0a9a165d81999d29797"
+      },
+      {
+        "path": "native-mission1/section-1.png",
+        "sha256": "25ca2380356843a6fe7c4c8239c058f241f858021c45ddf046068efbe2535c51"
+      },
+      {
+        "path": "native-mission1/section-2.png",
+        "sha256": "053452c31e9a955937bc1525ed62e74bccb28da3c0aaaf4a2614471eaec02e64"
+      },
+      {
+        "path": "native-mission1/section-3.png",
+        "sha256": "069104fe1dcabcbd6cd5adbd27e9c2d8b1a90fc1b6070c24bf6bce8a78d366cc"
+      },
+      {
+        "path": "native-mission1/section-4.png",
+        "sha256": "45f8acfd26901a0b90355dd95c21d9dadc3a643537da298a067c3c27a2331aca"
+      }
+    ],
+    "cameraSamplePositions": [
+      [
+        13.333,
+        -52.5
+      ],
+      [
+        88,
+        -37.5
+      ],
+      [
+        142,
+        -22.5
+      ],
+      [
+        229,
+        -37.5
+      ],
+      [
+        248,
+        -22.5
+      ]
+    ],
+    "captureResolution": [
+      1280,
+      720
+    ],
+    "captureMeaning": "Camera renders of live Play Mode; no recorded traversal. Final art-only padding change followed mechanic tests; final Build/reopen/structure PASS."
+  },
+  "sources": [
+    {
+      "path": "Art/AgentScripts/NativeMission1Setup.cs",
+      "sha256": "e6283c03c8b2d1183e32fa366e596606bf200644bdf4f6e5b9f8903b9b3e9439"
+    },
+    {
+      "path": "Art/Tools/DarkwingResearch/decode_room.py",
+      "sha256": "41ea7fdcbb3f1c1de7e23f1535e531a5833a82a1eb5248f5aac07ce5d6393947"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Runtime/NativeTiledPlatform.cs",
+      "sha256": "fd5888ae7072c152bdac24e9797a3becfa8cea9103bdd321cc023aabce0187ee"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Runtime/NativeLever.cs",
+      "sha256": "f59a6bff80a84ba1fd07d7aa91fbe7de333be8e8f2215c9af9f65655a21297fc"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Runtime/NativeFollowCamera.cs",
+      "sha256": "2514dcaef3ec258e1d5ff301127671c41ffa6f159417fdad0d1551f686b649f2"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Runtime/Presentation/NativeParallaxLayer.cs",
+      "sha256": "64a5b3413e0b2fbc47db82caaa3f6b9886c5e45b5761272651c6069ad8abf298"
+    },
+    {
+      "path": "Assets/Art/Scenes/Test Scene.unity",
+      "sha256": "3ab593a957c147b7d0b0f7659c9682b6b562c037d1e3295cb1f620ae349a293d"
+    }
+  ],
+  "generated": [
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/city-repeat.png",
+      "sha256": "f32a8b16ed41f7b8c6167c8930284663b04c4ccc522c8bdc3f16d591b9adb9ee"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/hook.png",
+      "sha256": "a6961604ee7094f3d9f301da9093eec01e4b284966a88e2028fbd4b7fb878a9d"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/level.json",
+      "sha256": "9d50c64c4fc2c4aeb042607c9052caa305dc731f3eefcc8abeebbf2a34e15778"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/lever-off.png",
+      "sha256": "5540e9d7de604bef8c1ec472a4f06341a9cbe9fd7fbf8c4985505559c6e4aeec"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/lever-on.png",
+      "sha256": "6df30f65a8debf6cb5aade95c7a556461085b4b9e83daaaa397c955e54079e9a"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/metatiles-labelled.png",
+      "sha256": "e08481eed2f63553579d63609b5deb5c08c429b78ba1ffb823ae591eebc49aeb"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/metatiles.png",
+      "sha256": "3cd58456fd0202dc0537b9043975e80f0d2091001c64f34ca02b34954bba98d8"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/overview.png",
+      "sha256": "4965a01b02854cad4e41bfb9f8249b7b3af6f24e55510eb5c27293c0d79752a6"
+    },
+    {
+      "path": "Art/Unity/CodeZero/NativeLevel/Art/Mission1/platform-repeat.png",
+      "sha256": "1ef4effdcebc4addd9cbe49c3ee596dada66507ae2b9c6a8f05579d9cfabf8a3"
+    }
+  ],
+  "reproduction": {
+    "cwd": "D:/Art/SW Code Zero Unity",
+    "export": "python Art/Tools/DarkwingResearch/decode_room.py --world 0 --native-output Art/Unity/CodeZero/NativeLevel/Art/Mission1",
+    "author": "unity command script run --file Art/AgentScripts/NativeMission1Setup.cs --entry NativeMission1Setup.Build --project-path \"D:/Art/SW Code Zero Unity\" --format json",
+    "catalog": "Art/Tools/DarkwingResearch/README.xhtml#native-mission1",
+    "sceneBefore": "Git 92dee75:Assets/Art/Scenes/Test Scene.unity",
+    "ignoredGeneratedAssets": "Fully reproducible from hash-locked ROM; meta/source/Tile/prefab/scene are tracked."
+  },
+  "limits": {
+    "codex300MinuteRemainingPercent": 76,
+    "qoderRemaining": "UNKNOWN",
+    "resetCreditsUsed": 0
+  },
+  "scopeLimits": [
+    "Native Unity adaptation, not original-to-port equivalence.",
+    "Eight lever-created steps and fifteen tower assistance steps are explicit native route adaptations.",
+    "Empty boss arena; no enemies, spikes, boss logic or restored bonus minigames.",
+    "Full route requires human playtest ZERO-99."
+  ],
+  "editorFinal": {
+    "playMode": "stopped",
+    "runInBackground": false,
+    "currentConsoleErrors": 0,
+    "currentConsoleWarnings": 0
+  },
+  "preservation": "No new irreplaceable ignored input; ROM backup verified by hash. Compact captures and all source are staged in the task branch; no new full snapshot required."
+}

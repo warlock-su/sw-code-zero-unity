@@ -276,7 +276,28 @@ def export_native(world_id, output):
                     ci = decoded[y*8+x]
                     col = palette[0 if ci == 0 else slot*4+ci] & 63
                     atlas.putpixel((px+(q%2)*8+x,py+(q//2)*8+y), (*sprite_export.NES_PALETTE[col],255))
-    atlas.save(out/"metatiles.png")
+    # The original blue fill is the shared sky, not an opaque surface. Remove it
+    # before assigning art to independently moving layers, preserving black ink.
+    backdrop=atlas.getpixel((8*16+8,8))[:3]
+    for yy in range(atlas.height):
+        for xx in range(atlas.width):
+            color=atlas.getpixel((xx,yy))
+            mid=(yy//16)*16+xx//16
+            sky_decor=mid in (0x93,0x94,0x96,0x97,0x9B,0x9C,0x9D,0x9E)
+            # Palette-zero padding around celestial/cloud cells must not move
+            # as rectangular black seams. Their brown/light-blue ink is kept.
+            if color[:3]==backdrop or (sky_decor and color[:3]==(0,0,0)):
+                atlas.putpixel((xx,yy),(*color[:3],0))
+    # Two extruded pixels protect moving Tilemaps from sampling a neighbouring
+    # metatile at fractional camera offsets; content remains exactly 16x16.
+    packed=Image.new("RGBA",(320,320))
+    for mid in range(256):
+        sx,sy=(mid%16)*16,(mid//16)*16
+        dx,dy=(mid%16)*20,(mid//16)*20
+        for yy in range(20):
+            for xx in range(20):
+                packed.putpixel((dx+xx,dy+yy),atlas.getpixel((sx+max(0,min(15,xx-2)),sy+max(0,min(15,yy-2)))))
+    packed.save(out/"metatiles.png")
     # Assets use the existing artwork, with transparent background around independent props.
     def prop(mid, width=1, height=1, replacement=None):
         image=Image.new("RGBA",(width*16,height*16))
@@ -286,10 +307,10 @@ def export_native(world_id, output):
                 cell=atlas.crop(((source%16)*16,(source//16)*16,(source%16)*16+16,(source//16)*16+16))
                 image.paste(cell,(xx*16,yy*16))
         pixels=image.load()
-        backdrop=sprite_export.NES_PALETTE[palette[3]&63]
+        backdrop=atlas.getpixel((8*16+8,8))[:3]
         for yy in range(image.height):
             for xx in range(image.width):
-                if pixels[xx,yy][:3] in (backdrop,(0,0,0)):
+                if pixels[xx,yy][:3] == backdrop:
                     pixels[xx,yy]=(0,0,0,0)
         return image
     prop(0x31).save(out/"platform-repeat.png")
@@ -302,6 +323,21 @@ def export_native(world_id, output):
             r,g,b,a=lever_on.getpixel((xx,yy))
             if a and r>g*1.2 and r>b*1.2:lever_on.putpixel((xx,yy),(80,200,120,a))
     lever_on.save(out/"lever-on.png")
+    city=Image.new("RGBA",(512,128))
+    for column in range(2):
+        _,met,_,_,_=decode_room(w,w.room_at(w.start_row,column))
+        for yy in range(7,15):
+            for xx in range(16):
+                mid=met[yy][xx]
+                if not (0xA0<=mid<=0xBF or mid in (0x90,0x91,0x92,0x98,0x99,0x9A)):continue
+                image=atlas.crop(((mid%16)*16,(mid//16)*16,(mid%16)*16+16,(mid//16)*16+16))
+                city.paste(image,(column*256+xx*16,(yy-7)*16))
+    # Transparent sky makes the skyline independent of the far sky layer.
+    backdrop=atlas.getpixel((8*16+8,8))[:3]
+    for yy in range(city.height):
+        for xx in range(city.width):
+            if city.getpixel((xx,yy))[:3]==backdrop:city.putpixel((xx,yy),(0,0,0,0))
+    city.save(out/"city-repeat.png")
     labelled = Image.new("RGBA", (768,1024), (45,45,45,255))
     labels = ImageDraw.Draw(labelled)
     for mid in range(256):
@@ -332,7 +368,7 @@ def export_native(world_id, output):
                     if mid==0x33:levers.append(dict(x=col*256+x*16+16,y=row*240+y*16+16))
                     if mid in (0x10,0x18):hooks.append(dict(x=col*256+x*16+8,y=row*240+y*16+8))
     preview.save(out/"overview.png")
-    data=dict(schema=1,world=world_id,romSha256=hashlib.sha256(rom).hexdigest(),pixelsPerUnit=16,roomWidth=256,roomHeight=240,gridWidth=w.row_width,gridHeight=4,palette=palette,background=list(sprite_export.NES_PALETTE[palette[3]&63]),start=dict(x=44,y=w.start_row*240+95),rooms=rooms,levers=levers,hooks=hooks,metatileTypes=list(types),scope="Static original world geometry. Native Unity collision and interactions; enemies and spikes excluded during authoring. Lever-created platforms are an explicit Unity adaptation, not ROM-verified runtime behavior.")
+    data=dict(schema=1,world=world_id,romSha256=hashlib.sha256(rom).hexdigest(),pixelsPerUnit=16,roomWidth=256,roomHeight=240,gridWidth=w.row_width,gridHeight=4,palette=palette,background=list(atlas.getpixel((8*16+8,8))[:3]),start=dict(x=44,y=w.start_row*240+95),rooms=rooms,levers=levers,hooks=hooks,metatileTypes=list(types),scope="Static original world geometry. Native Unity collision and interactions; enemies and spikes excluded during authoring. Lever-created platforms are an explicit Unity adaptation, not ROM-verified runtime behavior.")
     (out/"level.json").write_text(json.dumps(data,indent=1)+"\n",encoding="utf-8")
     print(json.dumps(dict(rooms=len(rooms),chrBank=chrbank,palette=palette,types={str(t):sum(n for (ty,mid),n in counts.items() if ty==t) for t in sorted(set(ty for ty,mid in counts))},metatiles={str(t):[f'{mid:02X}:{n}' for (ty,mid),n in sorted(counts.items()) if ty==t] for t in sorted(set(ty for ty,mid in counts))})))
 
