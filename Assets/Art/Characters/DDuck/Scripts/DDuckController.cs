@@ -26,6 +26,7 @@ namespace CodeZero.DDuck
         [SerializeField] DDuckProjectile projectilePrefab;
         [SerializeField] LayerMask environmentMask = 1; // Default; actor uses Ignore Raycast.
         [SerializeField] bool playEntrance = true;
+        [SerializeField] float fallOutY = -15;
         [SerializeField] Vector2 standingSize = new Vector2(1.375f, 1.5f);
         [SerializeField] Vector2 crouchingSize = new Vector2(1.375f, 1f);
 
@@ -110,11 +111,11 @@ namespace CodeZero.DDuck
             {
                 deathElapsed += dt;
                 SetPose(9);
-                if (deathElapsed > 2 || body.position.y < -15) Respawn();
+                if (deathElapsed > 2 || body.position.y < fallOutY) Respawn();
                 ConsumeButtons();
                 return;
             }
-            if (body.position.y < -15) { Defeat(); ConsumeButtons(); return; }
+            if (body.position.y < fallOutY) { Defeat(); ConsumeButtons(); return; }
             if (celebrating) { body.linearVelocityX = 0; ConsumeButtons(); return; }
             if (entranceRemaining > 0)
             {
@@ -287,6 +288,12 @@ namespace CodeZero.DDuck
             entranceRemaining = playEntrance ? .4f : 0;
             spriteRenderer.enabled = true;
             ConsumeButtons();
+        }
+
+        public void SetCheckpoint(Vector2 position, float minimumY)
+        {
+            spawn = position;
+            fallOutY = minimumY;
         }
 
         void SetPose(int id)

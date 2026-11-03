@@ -26,6 +26,8 @@ __pycache__/
 *.nes
 # Reproducible proprietary sprite pixels; import metadata and authored Unity assets stay versioned.
 /Assets/Art/Characters/DDuck/Sprites/*.png
+/Art/Unity/CodeZero/NativeLevel/Art/Mission1/*.png
+/Art/Unity/CodeZero/NativeLevel/Art/Mission1/level.json
 /Art/Research/DarkwingDuck/extracted/raw/
 
 # Mesen working directories; keep explicit captures, goldens and verification reports.

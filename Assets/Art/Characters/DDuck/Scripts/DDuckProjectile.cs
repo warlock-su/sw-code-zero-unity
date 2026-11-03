@@ -42,6 +42,8 @@ namespace CodeZero.DDuck
 
         void OnTriggerEnter2D(Collider2D other)
         {
+            var lever = other.GetComponentInParent<CodeZero.NativeLevel.NativeLever>();
+            if (!burst && lever) { lever.Activate(); Explode(); return; }
             if (burst || other.isTrigger || other.GetComponentInParent<DDuckProjectile>()) return;
             var player = other.GetComponentInParent<DDuckController>();
             if (player == owner) return;

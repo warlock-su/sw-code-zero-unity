@@ -19,7 +19,7 @@ import os
 import sys
 
 ROM_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "..", "Art", "Darkwing Duck (USA).nes")
+                        "..", "..", "Darkwing Duck (USA).nes")
 _PRG = None
 
 
@@ -198,7 +198,11 @@ def main():
     ap.add_argument("--tiles", action="store_true", help="render 32x32 tiles")
     ap.add_argument("--verify", action="store_true",
                     help="compare with probe_m1_enter capture")
+    ap.add_argument("--native-output", help="Export editable Unity environment data/art for the selected world")
     args = ap.parse_args()
+    if args.native_output:
+        export_native(args.world, args.native_output)
+        return
     w = World(args.world)
     rb = room_bank(w)
     print(f"world {w.id}: set bank ${w.set_bank:02X}, room bank ${rb:02X}, "
@@ -231,6 +235,106 @@ def main():
         render_tiles(tiles)
     if args.verify:
         verify(w, cell)
+
+
+def export_native(world_id, output):
+    """Static environment export; collision adaptation is deliberately native Physics2D."""
+    import hashlib
+    import json
+    import importlib.util
+    from pathlib import Path
+    from collections import Counter
+    from PIL import Image, ImageDraw
+    root = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location("sprite_export", root / "Art/Docs/GameDesignDocument/export_sprites.py")
+    sprite_export = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sprite_export)
+    rom = Path(ROM_PATH).read_bytes()
+    if hashlib.sha256(rom).hexdigest() != sprite_export.EXPECTED_SHA256:
+        raise ValueError("ROM identity mismatch")
+    out = Path(output)
+    out.mkdir(parents=True, exist_ok=True)
+    w = World(world_id)
+    b7 = bank(7)
+    palidx = b7[0x1F04 + world_id]
+    paloff = (0x35D if not palidx & 0x10 else 0x45D) + ((palidx << 4) & 255)
+    palette = list(b7[paloff:paloff+16])
+    _, _, _, _, types = metatile_tables(w)
+    atlas = Image.new("RGBA", (256, 256))
+    atlasdraw = ImageDraw.Draw(atlas)
+    tile_tables = metatile_tables(w)
+    chrbank = w.chr_bg & 31
+    for mid in range(256):
+        px, py = (mid % 16)*16, (mid // 16)*16
+        slot = types[mid] & 3
+        for q in range(4):
+            tile = tile_tables[q][mid]
+            raw = rom[0x20010 + chrbank*4096 + tile*16:0x20010 + chrbank*4096 + (tile+1)*16]
+            decoded = sprite_export.decode_tile(raw)
+            for y in range(8):
+                for x in range(8):
+                    ci = decoded[y*8+x]
+                    col = palette[0 if ci == 0 else slot*4+ci] & 63
+                    atlas.putpixel((px+(q%2)*8+x,py+(q//2)*8+y), (*sprite_export.NES_PALETTE[col],255))
+    atlas.save(out/"metatiles.png")
+    # Assets use the existing artwork, with transparent background around independent props.
+    def prop(mid, width=1, height=1, replacement=None):
+        image=Image.new("RGBA",(width*16,height*16))
+        for yy in range(height):
+            for xx in range(width):
+                source=mid+xx+yy*8
+                cell=atlas.crop(((source%16)*16,(source//16)*16,(source%16)*16+16,(source//16)*16+16))
+                image.paste(cell,(xx*16,yy*16))
+        pixels=image.load()
+        backdrop=sprite_export.NES_PALETTE[palette[3]&63]
+        for yy in range(image.height):
+            for xx in range(image.width):
+                if pixels[xx,yy][:3] in (backdrop,(0,0,0)):
+                    pixels[xx,yy]=(0,0,0,0)
+        return image
+    prop(0x31).save(out/"platform-repeat.png")
+    prop(0x10).save(out/"hook.png")
+    lever=prop(0x33,2,2)
+    lever.save(out/"lever-off.png")
+    lever_on=lever.copy()
+    for yy in range(lever.height):
+        for xx in range(lever.width):
+            r,g,b,a=lever_on.getpixel((xx,yy))
+            if a and r>g*1.2 and r>b*1.2:lever_on.putpixel((xx,yy),(80,200,120,a))
+    lever_on.save(out/"lever-on.png")
+    labelled = Image.new("RGBA", (768,1024), (45,45,45,255))
+    labels = ImageDraw.Draw(labelled)
+    for mid in range(256):
+        tile=atlas.crop(((mid%16)*16,(mid//16)*16,(mid%16)*16+16,(mid//16)*16+16))
+        labelled.paste(tile.resize((48,48),Image.Resampling.NEAREST),((mid%16)*48,(mid//16)*64))
+        labels.text(((mid%16)*48,(mid//16)*64+48),f"{mid:02X}/{types[mid]>>4}",fill="white")
+    labelled.save(out/"metatiles-labelled.png")
+    preview = Image.new("RGBA", (w.row_width*256, 4*240), (*sprite_export.NES_PALETTE[palette[0]&63],255))
+    rooms = []
+    levers=[]
+    hooks=[]
+    counts = Counter()
+    for row in range(4):
+        for col in range(w.row_width):
+            rid = w.room_at(row,col)
+            if not rid: continue
+            _, meta, _, collision, _ = decode_room(w,rid)
+            for y in range(15):
+                for x in range(16):
+                    mid = meta[y][x]
+                    counts[(collision[y][x],mid)]+=1
+                    tile=atlas.crop(((mid%16)*16,(mid//16)*16,(mid%16)*16+16,(mid//16)*16+16))
+                    preview.paste(tile,(col*256+x*16,row*240+y*16))
+            rooms.append(dict(index=row*w.row_width+col,roomId=rid,row=row,column=col,flag=w.flags[row*w.row_width+col],metatiles=[v for line in meta[:15] for v in line],types=[v for line in collision[:15] for v in line]))
+            for y in range(15):
+                for x in range(16):
+                    mid=meta[y][x]
+                    if mid==0x33:levers.append(dict(x=col*256+x*16+16,y=row*240+y*16+16))
+                    if mid in (0x10,0x18):hooks.append(dict(x=col*256+x*16+8,y=row*240+y*16+8))
+    preview.save(out/"overview.png")
+    data=dict(schema=1,world=world_id,romSha256=hashlib.sha256(rom).hexdigest(),pixelsPerUnit=16,roomWidth=256,roomHeight=240,gridWidth=w.row_width,gridHeight=4,palette=palette,background=list(sprite_export.NES_PALETTE[palette[3]&63]),start=dict(x=44,y=w.start_row*240+95),rooms=rooms,levers=levers,hooks=hooks,metatileTypes=list(types),scope="Static original world geometry. Native Unity collision and interactions; enemies and spikes excluded during authoring. Lever-created platforms are an explicit Unity adaptation, not ROM-verified runtime behavior.")
+    (out/"level.json").write_text(json.dumps(data,indent=1)+"\n",encoding="utf-8")
+    print(json.dumps(dict(rooms=len(rooms),chrBank=chrbank,palette=palette,types={str(t):sum(n for (ty,mid),n in counts.items() if ty==t) for t in sorted(set(ty for ty,mid in counts))},metatiles={str(t):[f'{mid:02X}:{n}' for (ty,mid),n in sorted(counts.items()) if ty==t] for t in sorted(set(ty for ty,mid in counts))})))
 
 
 if __name__ == "__main__":

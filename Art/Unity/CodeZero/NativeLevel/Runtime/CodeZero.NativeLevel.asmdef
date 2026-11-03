@@ -1,0 +1,6 @@
+{
+  "name": "CodeZero.NativeLevel",
+  "rootNamespace": "CodeZero.NativeLevel",
+  "references": ["Unity.InputSystem"],
+  "autoReferenced": true
+}
