@@ -287,5 +287,139 @@
     "currentConsoleErrors": 0,
     "currentConsoleWarnings": 0
   },
-  "preservation": "No new irreplaceable ignored input; ROM backup verified by hash. Compact captures and all source are staged in the task branch; no new full snapshot required."
+  "preservation": "No new irreplaceable ignored input; ROM backup verified by hash. Compact captures and all source are staged in the task branch; no new full snapshot required.",
+  "bridgeRegression": {
+    "reportedOn": "2026-11-03",
+    "previousSceneCommit": "58ab72d",
+    "originalReplay": {
+      "input": "Art/Playthroughs/20261019T050329Z/input.bin",
+      "sha256": "50718e87aebd5798f72720e1f84dbe2531a79e8b459cf4a7fbcb43598fe1eb70",
+      "prefixPolls": 6500,
+      "procedure": "Copy the first 6500 input bytes to NEW_SESSION/input.bin under Art/Temp. Run stand.py replay NEW_SESSION --runs 1 --output NEW_OUTPUT --png 2000,2400,4500,4650,4750,4800,4850,4900,5100,5500,6000,6400 --full-every 999999 from the project root.",
+      "observed": "Polls 4800–4900: approach, underside grab, block to the right and use as foothold.",
+      "referenceFrames": "Art/Research/DarkwingDuck/reference/human-20261031-drop/visual-original/replay1/frame_{5530,7501,9993}.png"
+    },
+    "baseline": "58ab72d keyboard route failed at first beam grab, x=7.03, y=-52.24, pose 01.",
+    "route": "PASS: beam (7.14, -50.06) to (7.14, -47.30), fallen step (28.91, -54.24), pit exit (31.43, -52.24), hook (39.50, -52.56), second lever and both gaps, tower (85.40, -56.24) to (86.54, -20.24)",
+    "runtime": {
+      "status": "PASS",
+      "checks": [
+        {
+          "name": "game advances",
+          "pass": true,
+          "detail": 160
+        },
+        {
+          "name": "spawn lands on original bridge",
+          "pass": true,
+          "detail": "(2.75, -52.24)"
+        },
+        {
+          "name": "keyboard movement on imported ground",
+          "pass": true,
+          "detail": 1.34999943
+        },
+        {
+          "name": "jump uses Physics2D",
+          "pass": true,
+          "detail": 12.7294922
+        },
+        {
+          "name": "lever starts with hidden platforms",
+          "pass": true,
+          "detail": 1
+        },
+        {
+          "name": "lever reveals collider and artwork",
+          "pass": true,
+          "detail": 1
+        },
+        {
+          "name": "lever activation idempotent",
+          "pass": true,
+          "detail": 1
+        },
+        {
+          "name": "Input System interaction activates nearby lever",
+          "pass": true,
+          "detail": true
+        },
+        {
+          "name": "real projectile activates lever trigger",
+          "pass": true,
+          "detail": true
+        },
+        {
+          "name": "prefab resizes collider and tiled artwork",
+          "pass": true,
+          "detail": "(5.00, 2.00)"
+        },
+        {
+          "name": "land on native platform",
+          "pass": true,
+          "detail": "(-20.00, 11.77)"
+        },
+        {
+          "name": "jump through one-way underside",
+          "pass": true,
+          "detail": "(-20.00, 10.13)"
+        },
+        {
+          "name": "original hook is separate native object",
+          "pass": true,
+          "detail": 11
+        },
+        {
+          "name": "release imported hook",
+          "pass": true,
+          "detail": false
+        },
+        {
+          "name": "pit respawns at checkpoint",
+          "pass": true,
+          "detail": "(2.75, -51.28)"
+        },
+        {
+          "name": "camera follows actor",
+          "pass": true,
+          "detail": "DDuck"
+        },
+        {
+          "name": "sky parallax speed",
+          "pass": true,
+          "detail": "(9.00, 3.60, 0.00)"
+        },
+        {
+          "name": "city separate parallax speed",
+          "pass": true,
+          "detail": "(1.50, 0.40, 0.00)"
+        },
+        {
+          "name": "city stays close to source coordinates",
+          "pass": true,
+          "detail": "(2.00, 0.50, 0.00)"
+        }
+      ]
+    },
+    "structure": {
+      "status": "PASS",
+      "rooms": 23,
+      "layers": 70,
+      "cityTiles": 446,
+      "platforms": 37,
+      "hooks": 28,
+      "levers": 4,
+      "fallingSteps": 4,
+      "spikes": 0,
+      "enemies": 0
+    },
+    "sceneSha256": "dd494b89ff03b74c4c79b1ffb335ed75e27498ac83e1c5bf6b6f3b5907320532",
+    "preview": "native-mission1/bridge-regression.png",
+    "previewSha256": "a5f31e0c79c7ca90ed0658229df549a8d0cbf5c131113539c4407ca2eb1754a5",
+    "routeCommand": "unity command --timeout 75 --project-path \"D:/Art/SW Code Zero Unity\" --format json script run --file Art/AgentScripts/NativeMission1Setup.cs --entry NativeMission1Setup.VerifyBridgeRoute -- --timeout 60000",
+    "scope": "Keyboard traversal from start through the two lower switches and tower exit. Remaining route to arena pending. Tower steps and landed block colliders are Unity adaptations.",
+    "consoleErrors": 0,
+    "consoleWarnings": 0,
+    "codex300MinuteRemainingPercent": 45
+  }
 }

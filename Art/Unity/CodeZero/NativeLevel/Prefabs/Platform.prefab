@@ -176,3 +176,4 @@ MonoBehaviour:
   m_Thickness: 1
   m_OneWay: 1
   m_Visible: 1
+  m_GrabFromBelow: 0

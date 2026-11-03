@@ -323,21 +323,6 @@ def export_native(world_id, output):
             r,g,b,a=lever_on.getpixel((xx,yy))
             if a and r>g*1.2 and r>b*1.2:lever_on.putpixel((xx,yy),(80,200,120,a))
     lever_on.save(out/"lever-on.png")
-    city=Image.new("RGBA",(512,128))
-    for column in range(2):
-        _,met,_,_,_=decode_room(w,w.room_at(w.start_row,column))
-        for yy in range(7,15):
-            for xx in range(16):
-                mid=met[yy][xx]
-                if not (0xA0<=mid<=0xBF or mid in (0x90,0x91,0x92,0x98,0x99,0x9A)):continue
-                image=atlas.crop(((mid%16)*16,(mid//16)*16,(mid%16)*16+16,(mid//16)*16+16))
-                city.paste(image,(column*256+xx*16,(yy-7)*16))
-    # Transparent sky makes the skyline independent of the far sky layer.
-    backdrop=atlas.getpixel((8*16+8,8))[:3]
-    for yy in range(city.height):
-        for xx in range(city.width):
-            if city.getpixel((xx,yy))[:3]==backdrop:city.putpixel((xx,yy),(0,0,0,0))
-    city.save(out/"city-repeat.png")
     labelled = Image.new("RGBA", (768,1024), (45,45,45,255))
     labels = ImageDraw.Draw(labelled)
     for mid in range(256):

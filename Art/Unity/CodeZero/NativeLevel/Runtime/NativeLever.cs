@@ -167,7 +167,9 @@ namespace CodeZero.NativeLevel
             for (int index = 0; index < m_Targets.Length; index++)
             {
                 NativeTiledPlatform platform = m_Targets[index];
-                if (platform != null) platform.SetVisible(m_Activated);
+                if (!platform) continue;
+                if (platform.TryGetComponent<NativePlatformDrop>(out var drop)) drop.SetDeployed(m_Activated);
+                else platform.SetVisible(m_Activated);
             }
         }
 

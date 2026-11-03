@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using CodeZero.NativeLevel;
 
 namespace CodeZero.DDuck
 {
@@ -36,6 +37,7 @@ namespace CodeZero.DDuck
         FixedJoint2D hookJoint;
         InputAction moveAction, jumpAction, fireAction, restartAction;
         readonly RaycastHit2D[] groundHits = new RaycastHit2D[8];
+        readonly RaycastHit2D[] gripHits = new RaycastHit2D[8];
         readonly Collider2D[] ceilingHits = new Collider2D[8];
         ContactFilter2D environmentFilter;
         Vector2 move;
@@ -45,10 +47,11 @@ namespace CodeZero.DDuck
         float deathElapsed, knockbackDirection;
         int pose = -1, hurtPose = 9, activeShots;
         DDuckHook hook;
+        Collider2D grippedPlatform;
         bool defeated, celebrating;
 
         public bool Grounded { get; private set; }
-        public bool Hanging => hook != null;
+        public bool Hanging => hook != null || grippedPlatform != null;
         public bool Crouched => crouched;
         public bool FacingRight => facingRight;
         public bool IsDeflecting => !defeated && Grounded && !crouched && move.y > .5f && Mathf.Abs(move.x) < .5f && shotRemaining <= 0 && hurtRemaining <= 0;
@@ -125,13 +128,22 @@ namespace CodeZero.DDuck
                 ConsumeButtons();
                 return;
             }
+            bool jumpedFromGrip = false;
+            if (hookJoint.enabled && (!Hanging || (grippedPlatform && !grippedPlatform.enabled)))
+            {
+                ReleaseHook();
+            }
             if (Hanging)
             {
                 if (Mathf.Abs(move.x) > .5f) facingRight = move.x > 0;
                 if (jumpQueued || move.y < -.5f)
                 {
                     ReleaseHook();
-                    if (jumpQueued) body.linearVelocityY = JumpSpeed;
+                    if (jumpQueued)
+                    {
+                        body.linearVelocityY = JumpSpeed;
+                        jumpedFromGrip = true;
+                    }
                     else body.linearVelocityY = JumpCutSpeed;
                 }
                 else
@@ -154,7 +166,7 @@ namespace CodeZero.DDuck
             if (!wantsCrouch && crouched && !CanStand()) wantsCrouch = true;
             SetCrouched(wantsCrouch);
             if (Mathf.Abs(move.x) > .5f && !crouched && shotRemaining <= 0) facingRight = move.x > 0;
-            bool jumped = jumpQueued && Grounded && !crouched;
+            bool jumped = jumpedFromGrip || (jumpQueued && Grounded && !crouched);
             if (jumped)
             {
                 body.linearVelocityY = JumpSpeed;
@@ -165,6 +177,12 @@ namespace CodeZero.DDuck
             bool heldPose = crouched || IsDeflecting || (Grounded && shotRemaining > 0);
             body.linearVelocityX = heldPose ? 0 : Mathf.Sign(move.x) * (Mathf.Abs(move.x) > .5f ? WalkSpeed : 0);
             body.linearVelocityY = Mathf.Max(-FallSpeed, body.linearVelocityY);
+
+            if (TryGrabPlatform(dt))
+            {
+                ConsumeButtons();
+                return;
+            }
 
             if (Grounded)
                 SetPose(shotRemaining > 0 ? (crouched ? 7 : 5) : crouched ? 6 : IsDeflecting ? 4 : Mathf.Abs(body.linearVelocityX) > .01f ? 3 : 1);
@@ -182,7 +200,13 @@ namespace CodeZero.DDuck
             if (body.linearVelocityY > .1f || Hanging) return false;
             int count = bodyCollider.Cast(Vector2.down, environmentFilter, groundHits, .045f);
             for (int i = 0; i < count; ++i)
-                if (groundHits[i].normal.y > .65f) return true;
+            {
+                var hit = groundHits[i];
+                if (hit.normal.y <= .65f) continue;
+                if (hit.collider.TryGetComponent<NativeTiledPlatform>(out var platform) && platform.OneWay &&
+                    bodyCollider.bounds.min.y < hit.collider.bounds.max.y - .06f) continue;
+                return true;
+            }
             return false;
         }
 
@@ -219,21 +243,46 @@ namespace CodeZero.DDuck
             Vector2 hand = body.position + HookGripOffset;
             if (Vector2.Distance(hand, candidate.Anchor) > .5f) return false;
             hook = candidate;
-            body.position = candidate.Anchor - HookGripOffset;
+            AttachGrip(candidate.Anchor, null);
+            return true;
+        }
+
+        bool TryGrabPlatform(float dt)
+        {
+            if (Grounded || hookCooldown > 0 || move.y < -.5f || body.linearVelocityY <= 0) return false;
+            // Sample directly above the player, including the upcoming physics step.
+            var origin = body.position + Vector2.up * (standingSize.y * .5f);
+            float reach = HookGripOffset.y - standingSize.y * .5f + body.linearVelocityY * dt;
+            int count = Physics2D.Raycast(origin, Vector2.up, environmentFilter, gripHits, reach);
+            if (count == 0) return false;
+            var hit = gripHits[0];
+            if (hit.distance <= 0 || !hit.collider.TryGetComponent<NativeTiledPlatform>(out var platform) ||
+                !platform.GrabFromBelow) return false;
+            grippedPlatform = hit.collider;
+            AttachGrip(hit.point, hit.rigidbody);
+            return true;
+        }
+
+        void AttachGrip(Vector2 anchor, Rigidbody2D carrier)
+        {
+            body.position = anchor - HookGripOffset;
             body.linearVelocity = Vector2.zero;
             hookJoint.autoConfigureConnectedAnchor = false;
             hookJoint.anchor = HookGripOffset;
-            hookJoint.connectedAnchor = candidate.Anchor;
+            hookJoint.connectedBody = carrier;
+            hookJoint.connectedAnchor = carrier ? (Vector2)carrier.transform.InverseTransformPoint(anchor) : anchor;
             hookJoint.enabled = true;
+            Grounded = false;
             SetCrouched(false);
             SetPose(0x0B);
-            return true;
         }
 
         void ReleaseHook()
         {
             hook = null;
+            grippedPlatform = null;
             hookJoint.enabled = false;
+            hookJoint.connectedBody = null;
             hookCooldown = .25f;
         }
 

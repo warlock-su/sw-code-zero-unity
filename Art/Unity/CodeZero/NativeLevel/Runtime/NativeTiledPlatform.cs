@@ -29,6 +29,13 @@ namespace CodeZero.NativeLevel
 
         [Tooltip("A hidden platform stops rendering and stops colliding.")]
         [SerializeField] private bool m_Visible = true;
+        [SerializeField] private bool m_GrabFromBelow;
+
+        public bool GrabFromBelow
+        {
+            get => m_GrabFromBelow;
+            set => m_GrabFromBelow = value;
+        }
 
         private SpriteRenderer m_Renderer;
         private BoxCollider2D m_Collider;
