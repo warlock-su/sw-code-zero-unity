@@ -1,0 +1,386 @@
+{
+  "task": "ZERO-66 / GAMES-87",
+  "beholder": {
+    "project": "GAMES",
+    "issue": "GAMES-87",
+    "issueId": 143,
+    "parent": "GAMES-17",
+    "parentId": 73,
+    "doneColumnId": 9,
+    "parentClosedByThisTask": false
+  },
+  "date": "2026-11-25",
+  "executor": {
+    "name": "Kimi Warlock",
+    "personUuid": "f51b9f3f-4592-44cf-a72b-82324c9144e7",
+    "identityCheck": "confirmed for this workspace",
+    "ownUsageApi": "UNKNOWN"
+  },
+  "scope": "Read-only native price of the reached CCBA -> F200/F254 -> CCEA horizontal side-probe slice, its executable guards and full exported-frame preservation. Not a complete game, mission, original-to-port, image, PCM or playable acceptance.",
+  "revisions": {
+    "parentBaseline": "01898b5ca8a9cc1275180f9808218e51259122b0",
+    "runtimeAndGate": "9539b2cf3b25aec31b70db743fa01888fd97f9c1",
+    "offlineMutationBuilds": "9b8b71f236f47ff04e2ae5902d441fbc3a6568ce",
+    "sourceHeadBeforeDocumentation": "9b8b71f236f47ff04e2ae5902d441fbc3a6568ce"
+  },
+  "foreignDirtyFilesPreservedAndNotCommitted": [
+    ".kimi-code/mcp.json",
+    "AGENTS.md",
+    "Art/AGENTS.xhtml",
+    "Art/index.xhtml"
+  ],
+  "implementation": {
+    "semanticChange": "Only read-only cycle measurement and verification. No movement, input, RNG, queue, oracle substitution, seed or poll-number condition was added.",
+    "runtime": {
+      "path": "Art/Unity/CodeZero/Darkwing/Core/PlayerCore.ReachedDispatchTiming.cs",
+      "bytes": 53395,
+      "sha256": "8b63302f49aa03178e56495a5666761ab624d6fb87981946afc942851a3e78d4"
+    },
+    "exporterAndGate": {
+      "path": "Art/Tools/DarkwingResearch/cost/reached_body_aggregate.cs",
+      "bytes": 178124,
+      "sha256": "6b2fe61183e8242d22bc1be6dd04fedfdebcf4d76159f90b58b8ca5e2b36f064"
+    },
+    "sourceWalker": {
+      "path": "Art/Tools/DarkwingResearch/cost/state09_source_price.py",
+      "bytes": 94289,
+      "sha256": "7d0f985586dc5d6ec225ff84860bd03fadf397ea2f063b9b76a470ffbb6c1605"
+    },
+    "mutationDriver": {
+      "path": "Art/Tools/DarkwingResearch/cost/ground00_mutation_proof.sh",
+      "bytes": 20537,
+      "sha256": "8f90b64578ada83985547f849c9690a9793b8d67f405ec7e69ca4c6e63762e07"
+    },
+    "csproj": {
+      "path": "Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj",
+      "bytes": 792,
+      "sha256": "535aa25aba9cf62b2876970799f59de1217195cada2dec0fbf18ecb4670256c9"
+    }
+  },
+  "inputs": {
+    "rom": {
+      "path": "Art/Darkwing Duck (USA).nes",
+      "sha256": "1271dce8678ffc261e2c05cc785ae53e29ac1f9ecf6265a4265bed825abb0a00"
+    },
+    "originalBuffers": {
+      "path": "Art/Playthroughs/20261019T212535Z/replay1/buffers.bin",
+      "recordBytes": 4384,
+      "sha256": "7c123d27f8f678e25fa812a8b6dbf599f49b93b2c6dbb467ca848f64a9f1cb70"
+    },
+    "phases": {
+      "path": "Art/Research/DarkwingDuck/reference/cost-harness/data/phases/city_phases.csv",
+      "sha256": "34ca53697c00a3e018d15c881aa9f76437a1d67a70f8734fe2bd8545ba53dbe6"
+    },
+    "frameConvention": "Pre-input record p = first 2048 bytes at (p-1)*4384; held=input[p-1], pressed=held & ~input[p-2]. The following record verifies input and resulting RAM. Original CA59-CA40-18 is read only after the source walk; C# receives no per-poll oracle prices."
+  },
+  "sourcePrice": {
+    "mode": "--ccea",
+    "window": [1924, 6420],
+    "verdict": "PASS",
+    "routeRows": 1399,
+    "exact": 1399,
+    "controls": 1213,
+    "controlsFailed": 0,
+    "tally": {
+      "groundEmptyExact": 812,
+      "groundNonemptyExact": 21,
+      "air01EmptyExact": 520,
+      "air01NonemptyExact": 46
+    },
+    "formula": "S0 - sum_skip(42 + t_i) + E + P + T",
+    "formulaTerms": {
+      "S0": "existing empty-side price where all three points update the maximum",
+      "skip": "point i is skipped only when class_i is below the current maximum; equal class is not skipped",
+      "t_i": "3/5/15 when point $08 is below/equal/above $FB",
+      "E": "+2 for class 6; +17 for class 7",
+      "P": "+44 ED85 right or +40 ED9D left for maximum class 3 or 4",
+      "T": "15, or 20 for class 4 with $7C!=0"
+    },
+    "evidence": {
+      "path": "Art/Temp/ZERO-66/ccea_1924_6420_slices.json",
+      "bytes": 2276459,
+      "sha256": "985bbd9eb05051b4ad17b2a445c525e8f12a5a493a36f2cfa456dea5ac86e753"
+    },
+    "controlsByKind": {
+      "syntheticGeometry": 545,
+      "syntheticOwner": 111,
+      "syntheticInput": 490,
+      "comparator": 67
+    },
+    "syntheticScope": "Synthetic map/RAM controls are listing-derived contracts, not original-route observations."
+  },
+  "nativeGate": {
+    "command": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- ccea Art/Temp/ZERO-66/ccea_1924_6420_slices.json Art/Temp/ZERO-66/ccea_gate_slice_fourth.csv 2798",
+    "exitCode": 0,
+    "verdict": "PASS",
+    "evidence": {
+      "path": "Art/Temp/ZERO-66/ccea_gate_slice_fourth.csv",
+      "lines": 5415,
+      "bytes": 499906,
+      "sha256": "b18803c7e17c72d8f2870ca3803c1a2c9666b27c16a2a81a705b2650373a104f",
+      "byteEqualTo": "Art/Temp/ZERO-66/mutation-proof-final/baseline_pristine.csv"
+    },
+    "passingSummary": {
+      "routeSlice": "1399/1399",
+      "fullFrameBeforeFirstRefusal": "301/301",
+      "routeClockBeforeFirstRefusal": "301/301",
+      "clockBeforeFirstRefusal": "717/717",
+      "reproducible": "1399/1399",
+      "inputIdentity": "1399/1399",
+      "readOnly": "1399/1399",
+      "syntheticGeometry": "545/545",
+      "syntheticOwner": "111/111",
+      "syntheticInput": "490/490",
+      "comparator": "67/67",
+      "actorCarryHit": "1/1",
+      "unsupportedClasses": "2/2",
+      "ordinaryNeedsNoQueueOwner": "1/1"
+    },
+    "postBoundaryDiagnosticsNotCountedAsSupport": {
+      "routeClockDiagnostic": "1316/1326 FAIL",
+      "everyClockPrefixDiagnostic": "4140/4150 FAIL",
+      "reason": "These probes occur after the first refusal. Their failures remain visible in the gate summary and are not hidden or promoted to supported clock prices."
+    },
+    "guardBoundaries": [
+      "F612 carry-set actor contact through scan 2..15 remains an explicit F744 side actor contact refusal",
+      "class 4 with $7C=0 hurt path is not estimated",
+      "class 5 and classes >=8 remain unsupported",
+      "geometry outside the verified slice remains unsupported",
+      "ordinary horizontal tail needs no queue owner"
+    ]
+  },
+  "clock": {
+    "command": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- clock native 6420 Art/Temp/ZERO-66/clock_ccea_native.csv",
+    "overrides": {
+      "prefix": 0,
+      "audio": 0,
+      "publication": 0
+    },
+    "evidence": {
+      "path": "Art/Temp/ZERO-66/clock_ccea_native.csv",
+      "lines": 4522,
+      "bytes": 459897,
+      "sha256": "1d111e6c634975416bb4ea8eeebd5e7815482d7122d8f0c314c8e60eac4bb93e"
+    },
+    "previousFirstRefusal": {
+      "poll": 2666,
+      "reason": "CCEA nonempty air horizontal side"
+    },
+    "firstRefusal": {
+      "poll": 2798,
+      "reason": "F43E non-class1 rising air contact"
+    },
+    "cceaRoutePolls": 1399,
+    "cceaRoutePollsBeforeFirstRefusal": 301,
+    "cceaSidePollsPricedByDiagnosticReplay": 1326,
+    "unsupportedRoutePollsAtOrAfterFirstRefusal": 73,
+    "scopeLimit": "No support is claimed after poll 2798; diagnostic replay is not a continuous-route clock proof."
+  },
+  "mutationProof": {
+    "command": "PATH=\"/c/Program Files/dotnet:$PATH\" bash Art/Tools/DarkwingResearch/cost/ground00_mutation_proof.sh Art/Temp/ZERO-66/mutation-proof-final Art/Temp/ZERO-66/ccea_1924_6420_slices.json 2798 Art/Temp/ZERO-66/clock_before.csv ccea",
+    "exitCode": 0,
+    "baseline": "PASS",
+    "mutantsBuilt": 16,
+    "mutantsRejectedByExpectedDiagnostics": 16,
+    "mutants": [
+      "mut1_equalClassSkipped",
+      "mut2_specialClassResetRemoved",
+      "mut3_class6ExitShort",
+      "mut4_class7ExitShort",
+      "mut5_ed85Short",
+      "mut6_ed9dShort",
+      "mut7_cceaTailShort",
+      "mut8_class4TimerTailShort",
+      "mut9_actorPairRemoved",
+      "mut10_hurtGuardRemoved",
+      "mut11_class5Allowed",
+      "mut12_class8Allowed",
+      "mut13_nonemptySideRefused",
+      "mut14_ec65RefusalRestored",
+      "mut15_verticalProbeLimitRestored",
+      "mut16_groundShotGuardRemoved"
+    ],
+    "noSideEffect": {
+      "probeFreeVsProbedMismatches": 0,
+      "firstRefusalProbeFree": 2798,
+      "firstRefusalGate": 2798
+    },
+    "unchangedBefore": {
+      "limitPoll": 2666,
+      "rows": 766,
+      "referenceRows": 766,
+      "missing": 0,
+      "differing": 0,
+      "reference": {
+        "path": "Art/Temp/ZERO-66/clock_before.csv",
+        "bytes": 463938,
+        "sha256": "fb94a174ec3c6a55704659c2d36e8d8df0513ec59fb5f013329c2f0bbc922871"
+      }
+    },
+    "runtimeRestoredByteExact": true,
+    "log": {
+      "path": "Art/Temp/ZERO-66/mutation_proof_ccea.log",
+      "bytes": 23335,
+      "sha256": "7e91645eda7f809d5851ee8e93657e19f911068c9954e7b74f50e881253f33e4"
+    },
+    "build": {
+      "restoreRequired": false,
+      "buildOption": "--no-restore using existing NuGet assets",
+      "sdkWorkaround": "global.json 10.0.404 in the extracted baseline",
+      "rejectedRestoreError": "Value cannot be null (Parameter 'path1')",
+      "networkAccessNeededForProof": false
+    }
+  },
+  "regressions": {
+    "state09cases": {
+      "verdict": "PASS",
+      "counts": ["53/53", "86/86", "147/147", "21/21", "47/47", "37/37"],
+      "csvSha256": "1791da35c69a2fa6efab3f6b24a7eed7ffadaefe16ec1b1f5c80d5b2feb52b9f"
+    },
+    "cardrelease": {
+      "verdict": "PASS",
+      "counts": ["1/1", "8/8", "7/7"],
+      "csvSha256": "6502266a1b5410e236637ad95800892aa939d2ebe4a21551b79a705127e85e81"
+    },
+    "state09": {
+      "verdict": "PASS",
+      "counts": ["37/37", "148/148"],
+      "csvSha256": "5191305ca133d77c8e104a3c1adc49dcae107d42d0dd5e6f4444a07169f0068c"
+    },
+    "ground00": {
+      "verdict": "PASS",
+      "counts": ["5/5", "55/55", "20/20"],
+      "expectedBoundary": 2798,
+      "csvSha256": "20f2e68c9561ddb6575b8fcbc3ef23e0ddced063e95edf725f0cec022b56d6ab"
+    },
+    "airborne0b": {
+      "verdict": "PASS",
+      "counts": ["10/10", "80/80", "40/40"],
+      "expectedBoundary": 2798,
+      "csvSha256": "21778747cf69e74dbbc6082164f7bc1c4069ab55b1790d0b73f2d6810d5d41cc"
+    },
+    "sourceWalker": {
+      "selftest": "7/7 PASS",
+      "state09": "37/37 PASS",
+      "ground00": "5/5 PASS",
+      "airborne0b": "16/16 PASS",
+      "dumpCases": "byte-equal to tracked fixture",
+      "cceaPair": "300/300 PASS",
+      "jsonSha256": {
+        "state09": "c75410d3179c43b834f68caffa710ff80931608b596a408e4e90ef4ccd0052be",
+        "ground00": "8021339d5e860f04ec25a4b6e1ec9fc61a27c2d8f668a546e2b700d25334e091",
+        "airborne0b": "b0a81878968df6ab4e09220b471420e6911deab9923aa7cf4ee1b233d2ba3b6b"
+      },
+      "byteEqualToAcceptedReferences": true
+    }
+  },
+  "portToPort": {
+    "verdict": "PASS",
+    "comparison": "parent 01898b5 versus current runtime, same current exporter on both sides",
+    "recordBytes": 4384,
+    "routesCount": 4,
+    "recordsPerSide": 165914,
+    "bytesPerSide": 727366976,
+    "diffRecords": 0,
+    "diffBytes": 0,
+    "baselineCompatibilityFixture": {
+      "path": "Art/Tools/DarkwingResearch/cost/fixtures/PlayerCore.CceaBaselineCompatibility.cs",
+      "bytes": 534,
+      "sha256": "334ba4d19f61629b0c5672fc27ad59b897a6167342746f8902435fc59bd394ad",
+      "purpose": "Compile-time only stub for the pre-CCEA baseline. Buffers mode never calls it; it returns false, cycles=-1 and 'CCEA price unavailable in the pre-CCEA baseline'.",
+      "byteEqualToFixtureUsedInBaseline": true
+    },
+    "baselineTreeRemovedAfterEvidenceRelocation": true,
+    "routes": {
+      "m1": {
+        "session": "20261019T050329Z",
+        "inputSha256": "50718e87aebd5798f72720e1f84dbe2531a79e8b459cf4a7fbcb43598fe1eb70",
+        "frames": 24261,
+        "bytes": 106360224,
+        "recordSha256BothSides": "fdeaee59c45d4b946212550dacc07cfdeb993cf259dca16ef45355645a181b27",
+        "before": "Art/Temp/ZERO-66/port-to-port/buffers_before_m1/buffers.bin",
+        "after": "Art/Temp/ZERO-66/port-to-port/buffers_after_m1/buffers.bin",
+        "beforeManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_before_m1.csv", "bytes": 360, "sha256": "7b93dc403a8b4ce0d1823b944bd81a4369bdc102ad6da8793346119e51bd2fd4"},
+        "afterManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_after_m1.csv", "bytes": 280, "sha256": "1cac3fd7801802ee33f16f7b0eb2ae1c552a8b8d6abd80df5c1f917ba2b4ca2a"},
+        "diffCsv": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_m1.csv", "bytes": 34, "sha256": "55a4d2ec120c5f6ab30b06e2452d37b065d3fb1f4019b10f06312ea2a8566755"},
+        "diffLog": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_m1.log", "bytes": 266, "sha256": "54372501d6c8cc566df7e6ad04197b771177b40ff50258dcdbc26a6798f8b51d"}
+      },
+      "human": {
+        "session": "20261022T164819Z",
+        "inputSha256": "137190299728c9ea6285ebf057fa25b1efaf916b9aeb2ad6d21fa46efb7f6275",
+        "frames": 38886,
+        "bytes": 170476224,
+        "recordSha256BothSides": "5b1ea49c6d8e4d1bec4db0424117729c44cc1eb80a1db2031f5278eb4f95a3a2",
+        "before": "Art/Temp/ZERO-66/port-to-port/buffers_before_human/buffers.bin",
+        "after": "Art/Temp/ZERO-66/port-to-port/buffers_after_human/buffers.bin",
+        "beforeManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_before_human.csv", "bytes": 360, "sha256": "2e70395af5fb8d4027e7ff0e89469e9ad41cab72d75ce2e9feab6a986e0d15c4"},
+        "afterManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_after_human.csv", "bytes": 280, "sha256": "a682e70e1b362355bf9bc2a4f6c85b13bef265a2b1e63eba5fca05a6b6aa968d"},
+        "diffCsv": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_human.csv", "bytes": 34, "sha256": "55a4d2ec120c5f6ab30b06e2452d37b065d3fb1f4019b10f06312ea2a8566755"},
+        "diffLog": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_human.log", "bytes": 266, "sha256": "d02db4fff455360ae8947e97f4af14cbd91d025221eb676b3b92d848d9831de8"}
+      },
+      "city": {
+        "session": "20261019T212535Z",
+        "inputSha256": "510925941e2397b6d86aae459cbd4dde291a6574963a01b104f5f7d3b88a9100",
+        "frames": 29360,
+        "bytes": 128714240,
+        "recordSha256BothSides": "44d9d2ce36266181ee74aa8dc4eba7f0ed2633bab7d1e3a0cc966a8e131b6801",
+        "before": "Art/Temp/ZERO-66/port-to-port/buffers_before_city/buffers.bin",
+        "after": "Art/Temp/ZERO-66/port-to-port/buffers_after_city/buffers.bin",
+        "beforeManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_before_city.csv", "bytes": 360, "sha256": "c9489e66494cf63804ce872d98ecb747fd862ef16c616cd2b2ba453e73de90e7"},
+        "afterManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_after_city.csv", "bytes": 280, "sha256": "066a5ef06a5d178ebc5e31fab222c2b76a7e32849baec11b228f27f6f1546f76"},
+        "diffCsv": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_city.csv", "bytes": 34, "sha256": "55a4d2ec120c5f6ab30b06e2452d37b065d3fb1f4019b10f06312ea2a8566755"},
+        "diffLog": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_city.log", "bytes": 266, "sha256": "ac9e563b4a79366ea52636b4260df5d3480a18ee81234f547538b9e5f79b30b1"}
+      },
+      "m3": {
+        "session": "20261024T183247Z",
+        "inputSha256": "fe01e37d28252b79ee80098c70c2f9a29a03f35a765558f5e0afc7d4f34b20e4",
+        "frames": 73407,
+        "bytes": 321816288,
+        "recordSha256BothSides": "f7177daff9c0b8e1f8e4863863182cb9c83ed08439fa16fe3467ef01559bdc89",
+        "before": "Art/Temp/ZERO-66/port-to-port/buffers_before_m3/buffers.bin",
+        "after": "Art/Temp/ZERO-66/port-to-port/buffers_after_m3/buffers.bin",
+        "beforeManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_before_m3.csv", "bytes": 360, "sha256": "2d0c3d286de340d8002c1e89db182f55b679b2d2b6c131e1434edb0b2066331d"},
+        "afterManifest": {"path": "Art/Temp/ZERO-66/port-to-port/buffers_after_m3.csv", "bytes": 280, "sha256": "7890371cfe636cf95e2954fa511c84dfeb185a227b6ebc3afd8a9aab3417274a"},
+        "diffCsv": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_m3.csv", "bytes": 34, "sha256": "55a4d2ec120c5f6ab30b06e2452d37b065d3fb1f4019b10f06312ea2a8566755"},
+        "diffLog": {"path": "Art/Temp/ZERO-66/port-to-port/bufdiff_m3.log", "bytes": 266, "sha256": "dd847584ccff6c0cc8f73136ddeea5ab6ff107d91d87fed535bfa7ce5e5f02a4"}
+      }
+    },
+    "bufcontrols": {
+      "filesChecked": 8,
+      "controlsPerFile": 16,
+      "verdict": "PASS on every before/after record file",
+      "beforeLog": {"path": "Art/Temp/ZERO-66/port-to-port/bufcontrols_before.log", "bytes": 3992, "sha256": "d932a89a9645f65123c89100f6fb300ce37ecfbeadbb7d2c5c51e4ce93467fdf"},
+      "afterLog": {"path": "Art/Temp/ZERO-66/port-to-port/bufcontrols_after.log", "bytes": 3992, "sha256": "d932a89a9645f65123c89100f6fb300ce37ecfbeadbb7d2c5c51e4ce93467fdf"}
+    },
+    "exportLogs": {
+      "before": {"path": "Art/Temp/ZERO-66/port-to-port/before_exports.log", "bytes": 941, "sha256": "21dbec62b6910bd96ea1fa9bfa37be70b60da160213fd18e3ed2146ecf36912b"},
+      "after": {"path": "Art/Temp/ZERO-66/port-to-port/after_exports.log", "bytes": 785, "sha256": "81529f06f706c36439d79f32a25f42e0a2e73433414a0dc766f8cc77d61720a4"}
+    },
+    "scopeLimit": "Port-to-port preservation only. These are not original-to-port hashes; historical human/city hashes are not substituted for this comparison."
+  },
+  "hostAndGameplayChecks": {
+    "editorSuite": "NOT RUN",
+    "mission1Contracts": "NOT RUN",
+    "standaloneBuild": "NOT RUN",
+    "humanPlaytest": "NOT RUN",
+    "previousPlayableAndHumanResults": "build_9e53ed926784 and human ZERO-63 belong to runtime 12901dd and are not carried over",
+    "originalToPort": "NOT RUN",
+    "imageAcceptance": "NOT RUN",
+    "pcmAcceptance": "NOT RUN",
+    "fullMissionOrGameAcceptance": "NOT RUN"
+  },
+  "preservationBeforeWork": {
+    "snapshot": "D:/Art/SW Code Zero Unity - Git Backups/20261125-ZERO-66-kimi-ccea-before",
+    "head": "01898b5ca8a9cc1275180f9808218e51259122b0",
+    "includes": ["Art/Temp/ZERO-66", "existing build roots"],
+    "status": "completed before the runtime change"
+  },
+  "notCovered": [
+    "clock or full-frame support after the first refusal at poll 2798",
+    "native actor-carry contact price; the reachable case is deliberately refused",
+    "hurt class 4 with $7C=0, class 5, classes >=8 and unverified geometry",
+    "synthetic inputs as original-route observations",
+    "other worlds, weapons and queue owners",
+    "full mission, complete Unity game, original-to-port equality, image, PCM or human acceptance"
+  ]
+}
