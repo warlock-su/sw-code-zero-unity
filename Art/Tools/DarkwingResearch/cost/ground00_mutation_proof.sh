@@ -107,7 +107,7 @@ mutate() { # label, old, new, expected exit, required diagnostic
 }
 run_gate() { # label, expected exit, required diagnostic
   local label="$1" expected="$2" diagnostic="$3" out="$EVIDENCE/$1"
-  dotnet build Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release >/dev/null 2>&1 \
+  dotnet build Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release --no-restore >/dev/null 2>&1 \
     || { echo "  BUILD FAIL"; return 1; }
   local code=0
   dotnet run --no-build --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release \
@@ -207,7 +207,7 @@ fi
 
 echo "### 2 no side effect: probe-free cold replay vs the probed gate run"
 restore_runtime
-dotnet build Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release >/dev/null 2>&1 || exit 1
+dotnet build Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release --no-restore >/dev/null 2>&1 || exit 1
 dotnet run --no-build --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release \
   -- clock native 6420 "$EVIDENCE/clock_probe_free.csv" > "$EVIDENCE/clock_probe_free.txt" 2>&1 || exit 1
 grep -oE "overrides prefix=[0-9]+ audio=[0-9]+ publication=[0-9]+" "$EVIDENCE/clock_probe_free.txt" | sed 's/^/  OVERRIDES   /'
