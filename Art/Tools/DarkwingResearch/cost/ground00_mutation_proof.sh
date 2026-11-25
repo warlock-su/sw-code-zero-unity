@@ -16,10 +16,9 @@
 #
 # Usage (from the assigned project root, or any cwd):
 #   bash Art/Tools/DarkwingResearch/cost/ground00_mutation_proof.sh [EVIDENCE_DIR] [BANKED_JSON] [EXPECTED_BOUNDARY] [REFERENCE_CLOCK_CSV] [MODE]
-# MODE (ZERO-60) selects which reached-price gate is proved: ground00 (default, unchanged) or
-# airborne0b. Both slices are priced by the same runtime file, and both already had a mutation driver
-# pattern here, so the driver was extended instead of cloning a second one; the default mode keeps the
-# accepted ZERO-54/ZERO-57 invocation and evidence exactly as it was.
+# MODE selects which reached-price gate is proved: ground00 (default, unchanged), airborne0b (ZERO-60)
+# or ccea (ZERO-66). All slices are priced by the same runtime file; the driver was extended instead of
+# cloning another one, and the default mode keeps the accepted ZERO-54/ZERO-57 invocation unchanged.
 # Defaults for MODE=ground00: EVIDENCE_DIR=Art/Temp/ZERO-54/mutation-proof, BANKED_JSON=Art/Temp/ZERO-54/ground00_source_1924_6420.json,
 # EXPECTED_BOUNDARY=2543 (the first CAFC refusal measured after the new branch), REFERENCE_CLOCK_CSV=
 # Art/Temp/ZERO-52/clock_native_after.csv (accepted evidence: every probe-free row before the first priced
@@ -27,8 +26,11 @@
 # Defaults for MODE=airborne0b: EVIDENCE_DIR=Art/Temp/ZERO-60/mutation-proof, BANKED_JSON=
 # Art/Temp/ZERO-60/inputs/airborne0b_2538_2553_verified.json, EXPECTED_BOUNDARY=2666, REFERENCE_CLOCK_CSV=
 # Art/Temp/ZERO-54/clock_native_after.csv.
-# The banked JSON must come from cost/state09_source_price.py --ground00 or --airborne0b; the gate
-# refuses a JSON that does not report its own PASS. Requires .NET 10 and the preserved city session input.
+# Defaults for MODE=ccea: EVIDENCE_DIR=Art/Temp/ZERO-66/mutation-proof, BANKED_JSON=
+# Art/Temp/ZERO-66/ccea_1924_6420_slices.json, EXPECTED_BOUNDARY=2798, REFERENCE_CLOCK_CSV=
+# Art/Temp/ZERO-66/clock_before.csv.
+# The banked JSON must come from cost/state09_source_price.py --ground00, --airborne0b or --ccea; the
+# gate refuses a JSON that does not report its own PASS. Requires .NET 10 and the preserved city session input.
 # Must not run while any runtime source is edited, and never at the same time as
 # cardrelease_mutation_proof.sh, which patches runtime sources too. It also owns the mutable build
 # directory: no other dotnet build/export of THIS tree may overlap (a baseline copy in its own tree
@@ -53,7 +55,13 @@ case "$MODE" in
     BOUNDARY="${3:-2666}"
     REF_CLOCK="${4:-Art/Temp/ZERO-54/clock_native_after.csv}"
     ROUTE_KIND=routeRight; POLLS_KEY=right_polls ;;
-  *) echo "unknown MODE $MODE: supported are ground00 and airborne0b"; exit 1 ;;
+  ccea)
+    EVIDENCE="${1:-Art/Temp/ZERO-66/mutation-proof}"
+    BANKED="${2:-Art/Temp/ZERO-66/ccea_1924_6420_slices.json}"
+    BOUNDARY="${3:-2798}"
+    REF_CLOCK="${4:-Art/Temp/ZERO-66/clock_before.csv}"
+    ROUTE_KIND=route-ccea; POLLS_KEY=nonempty_polls ;;
+  *) echo "unknown MODE $MODE: supported are ground00, airborne0b and ccea"; exit 1 ;;
 esac
 AGG=Art/Tools/DarkwingResearch/cost/reached_body_aggregate.cs
 RT=Art/Unity/CodeZero/Darkwing/Core/PlayerCore.ReachedDispatchTiming.cs
@@ -141,7 +149,7 @@ mutate mut12_stateGuardDropped '                if (State != 0) throw new NotSup
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
                 // $CBDF' '                if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
                 // $CBDF' 1 'guards=15/20'
-else
+elif [ "$MODE" = airborne0b ]; then
 # ZERO-60: the airborne $0B right steering, its $0E veto, the $D79E tail and the side-probe bound.
 mutate mut1_oldRightRefusal '                        dispatch += 2 + 3 + 2 + ScrollBranch(0xD780, 0xD78D, CheckpointId != 0x0E);' '                        throw new NotSupportedException("D77C right steering");
                         dispatch += 2 + 3 + 2 + ScrollBranch(0xD780, 0xD78D, CheckpointId != 0x0E);' 1 'routeRight=0/10'
@@ -174,6 +182,27 @@ mutate mut14_steeringNeedsOwner 'dispatch += 2 + 6 + 3;                         
                         if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");' 1 'rightNeedsNoQueueOwner=0/10'
 mutate mut15_landingOwnerDropped 'if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
                         dispatch += 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value)' 'dispatch += 2 + 6 + ExpandedQueueCycles(audioQueueAccepts ?? true)' 1 'landingNeedsOwner=0/1'
+else
+# ZERO-66: the reached F200/F254 -> CCEA slice. Each mutant must be caught by its own named column.
+mutate mut1_equalClassSkipped 'bool lower = rawClass < maximum;' 'bool lower = rawClass <= maximum;' 1 'syntheticGeometry='
+mutate mut2_specialClassResetRemoved 'if (maximum == 6) { cycles += 2; maximum = 0; }
+                else if (maximum == 7) { cycles += 17; maximum = 0; }' 'if (maximum == 6) { cycles += 2; }
+                else if (maximum == 7) { cycles += 17; }' 1 'syntheticGeometry=471/545'
+mutate mut3_class6ExitShort 'if (maximum == 6) { cycles += 2; maximum = 0; }' 'if (maximum == 6) { cycles += 1; maximum = 0; }' 1 'syntheticGeometry=508/545'
+mutate mut4_class7ExitShort 'else if (maximum == 7) { cycles += 17; maximum = 0; }' 'else if (maximum == 7) { cycles += 16; maximum = 0; }' 1 'syntheticGeometry=508/545'
+mutate mut5_ed85Short '3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 5 + 6' '3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 4 + 6' 1 'syntheticGeometry='
+mutate mut6_ed9dShort '3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 5 + 6' '3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 4 + 6' 1 'syntheticGeometry='
+mutate mut7_cceaTailShort 'cycles = horizontal + (right ? 3 : 0) + 3 + 2 + ScrollBranch(0xCCEE, 0xCD0D, true) + 6;' 'cycles = horizontal + (right ? 3 : 0) + 3 + 2 + ScrollBranch(0xCCEE, 0xCD0D, true) + 5;' 1 'routeSlice=0/1399'
+mutate mut8_class4TimerTailShort 'if (reachedCcea && maximum == 4 && InvulnFrames != 0) cycles += 5;' 'if (reachedCcea && maximum == 4 && InvulnFrames != 0) cycles += 4;' 1 'syntheticGeometry='
+mutate mut9_actorPairRemoved 'int pair = TimingRejectedHorizontalPair(nextX, coordinateY);' 'int pair = 0;' 1 'actorCarryHit=0/1'
+mutate mut10_hurtGuardRemoved 'if (maximum == 4 && InvulnFrames == 0) throw new NotSupportedException("CCF4 hurt outside reached price slice");' '' 1 'syntheticOwner='
+mutate mut11_class5Allowed 'if (rawClass > allowedMaximum || (reachedHorizontal && rawClass == 5))' 'if (rawClass > allowedMaximum)' 1 'unsupportedClasses=1/2'
+mutate mut12_class8Allowed 'reachedCcea ? 7 : 3, reachedCcea' 'reachedCcea ? 8 : 3, reachedCcea' 1 'unsupportedClasses=1/2'
+mutate mut13_nonemptySideRefused 'int probe = ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, reachedCcea ? 7 : 3, reachedCcea);' 'int probe = ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, reachedCcea ? 7 : 3, reachedCcea);
+            if (reachedCcea && maximum != 0) throw new NotSupportedException("F254 native extra side snap");' 1 'routeSlice=1332/1399'
+mutate mut14_ec65RefusalRestored 'bool clampToCamera = !belowCamera && point < 6;' 'bool clampToCamera = false;' 1 'routeSlice=1370/1399'
+mutate mut15_verticalProbeLimitRestored 'ExpandedGroundVertical(out coordinateY, out _, 4);' 'ExpandedGroundVertical(out coordinateY, out _, 3);' 1 'routeSlice=1332/1399'
+mutate mut16_groundShotGuardRemoved 'if (shotAllowed) throw new NotSupportedException("CC57 moving shot before reached CCEA slice");' '' 1 'syntheticInput=488/490'
 fi
 
 echo "### 2 no side effect: probe-free cold replay vs the probed gate run"

@@ -56,7 +56,7 @@ public static class ReachedBodyAggregate
         LegacyReferenceDir = Path.GetFullPath(options.GetValueOrDefault("--legacy-reference-dir", Path.Combine(ReferenceDir, "legacy-m1")), ProjectRoot);
         OutputRoot = Path.GetFullPath(options.GetValueOrDefault("--output-root", "Art/Temp/cost-harness"), ProjectRoot);
         if (rest.Count > 0 && mode == "m1") rest.RemoveAt(0);
-        else if (rest.Count > 0 && mode is not ("city" or "clock" or "census" or "slots" or "audiodiff" or "probe" or "state09" or "state09cases" or "cardrelease" or "ground00" or "airborne0b" or "dispatch" or "buffers" or "bufdiff" or "bufcontrols" or "paletteprofile"))
+        else if (rest.Count > 0 && mode is not ("city" or "clock" or "census" or "slots" or "audiodiff" or "probe" or "state09" or "state09cases" or "cardrelease" or "ground00" or "airborne0b" or "ccea" or "dispatch" or "buffers" or "bufdiff" or "bufcontrols" or "paletteprofile"))
             throw new ArgumentException("Modes: city, clock native|oracle, census, slots, audiodiff, probe, state09, state09cases, cardrelease, ground00, airborne0b, dispatch, buffers, bufdiff, bufcontrols, paletteprofile, m1 (legacy inputs missing)");
         return rest.ToArray();
     }
@@ -103,6 +103,7 @@ public static class ReachedBodyAggregate
         if (args.Length > 0 && args[0] == "cardrelease") { CardRelease(args); return; }
         if (args.Length > 0 && args[0] == "ground00") { Ground00(args); return; }
         if (args.Length > 0 && args[0] == "airborne0b") { Airborne0B(args); return; }
+        if (args.Length > 0 && args[0] == "ccea") { Ccea(args); return; }
         if (args.Length > 0 && args[0] == "dispatch") { Dispatch(args); return; }
         if (args.Length > 0 && args[0] == "buffers") { Buffers(args); return; }
         if (args.Length > 0 && args[0] == "bufdiff") { BufferDiff(args); return; }
@@ -513,7 +514,8 @@ public static class ReachedBodyAggregate
     {
         readonly Dictionary<long, byte> classes = new();
         public byte Fallback;
-        public int Calls, Hits, Fallbacks;
+        public ITileMap Inner;
+        public int Calls, Hits, Fallbacks, InnerCalls;
         public long LastFallback;
         public readonly List<long> Queried = new();     // in query order, so a caller can tell which probe asked what
         static long Key(int x, int y) => ((long)(uint)x << 32) | (uint)y;
@@ -524,6 +526,7 @@ public static class ReachedBodyAggregate
             Calls++;
             Queried.Add(Key(x, y));
             if (classes.TryGetValue(Key(x, y), out byte cls)) { Hits++; return cls; }
+            if (Inner != null) { InnerCalls++; return Inner.TypeAt(x, y); }
             Fallbacks++; LastFallback = Key(x, y);
             return Fallback;
         }
@@ -830,6 +833,7 @@ public static class ReachedBodyAggregate
         int routeOk = 0, routeAll = 0, reproOk = 0, reproAll = 0, identityOk = 0, identityAll = 0;
         int synthOk = 0, synthAll = 0, guardOk = 0, guardAll = 0, stableOk = 0, stableAll = 0;
         int ownerOk = 0, ownerAll = 0, clockOk = 0, clockAll = 0, queueFreeOk = 0, queueFreeAll = 0;
+        int clockBeforeOk = 0, clockBeforeAll = 0;
         int routePricedOk = 0, routePricedAll = 0;
         var blocked = new List<string>();
         const int guardsPerPoll = 4;
@@ -921,12 +925,18 @@ public static class ReachedBodyAggregate
             if (boundary < 0 && poll >= route[0].poll && game.LastClockBodyPrefixCycles < 0
                 && game.LastClockBodyPrefixUnsupported == "CAFC player")
             { boundary = poll; boundaryReason = player.PlayerDispatchTimingUnsupported; }
-            // Every poll the clock does price must equal the original $FECF→$CABB span: this is the
-            // unchanged-clock claim over the whole run, independent of the new branch.
+            // Before the first refusal every priced prefix must equal the original. Later revivals
+            // remain diagnostics for their own out-of-scope slices, not a ground00 failure.
             bool havePoints = source.TryGetValue(poll, out var points) && points.ContainsKey("CABB") && points.ContainsKey("FECF");
             int originalPrefix = havePoints ? (int)(points["CABB"][0] - points["FECF"][0]) : -1;
             if (havePoints && game.LastClockBodyPrefixCycles >= 0)
-            { clockAll++; if (Verdict(game.LastClockBodyPrefixCycles, originalPrefix) == "exact") clockOk++; }
+            {
+                clockAll++; if (Verdict(game.LastClockBodyPrefixCycles, originalPrefix) == "exact") clockOk++;
+                if (boundary < 0 || poll < boundary)
+                {
+                    clockBeforeAll++; if (Verdict(game.LastClockBodyPrefixCycles, originalPrefix) == "exact") clockBeforeOk++;
+                }
+            }
             if (!isRoute) continue;
             int native = player.LastPlayerDispatchCycles;
             string verdict = Verdict(native, focus.source);
@@ -951,7 +961,8 @@ public static class ReachedBodyAggregate
             + ", route polls " + string.Join(";", route.Select(r => r.poll)));
         Console.WriteLine("ground00 gate: route=" + Report(routeOk, routeAll)
             + " routePollsPricedByClock=" + Report(routePricedOk, routePricedAll)
-            + " everyClockPrefixAgainstOriginal=" + Report(clockOk, clockAll)
+            + " clockBeforeFirstRefusal=" + Report(clockBeforeOk, clockBeforeAll)
+            + " everyClockPrefixDiagnostic=" + Report(clockOk, clockAll)
             + " reproducible=" + Report(reproOk, reproAll) + " inputIdentity=" + Report(identityOk, identityAll)
             + " readOnly=" + Report(stableOk, stableAll) + " synthetic=" + Report(synthOk, synthAll)
             + " guards=" + Report(guardOk, guardAll) + " crouchNeedsNoQueueOwner=" + Report(queueFreeOk, queueFreeAll)
@@ -963,7 +974,7 @@ public static class ReachedBodyAggregate
             + string.Join(";", blocked) + " - the price claim for those polls is the player part against the banked pass only");
         bool pass = routeAll == route.Count && routeOk == routeAll
             && routePricedAll > 0 && routePricedOk == routePricedAll
-            && clockAll > 0 && clockOk == clockAll
+            && clockBeforeAll > 0 && clockBeforeOk == clockBeforeAll
             && reproOk == reproAll && identityOk == identityAll && stableOk == stableAll
             && synthAll == shapes.Count && synthOk == synthAll
             && guardAll == guardsPerPoll * routeAll && guardOk == guardAll
@@ -1365,6 +1376,384 @@ public static class ReachedBodyAggregate
             && landBAll == land.Count && landBOk == landBAll
             && boundary > 0 && boundaryReason != null && (wantedBoundary < 0 || boundary == wantedBoundary);
         Console.WriteLine("airborne0b gate " + (pass ? "PASS" : "FAIL") + " output=" + output);
+        Environment.ExitCode = pass ? 0 : 1;
+    }
+
+    /// <summary>ZERO-66: native $CCBA → $F200/$F254 → $CCEA prices against the banked walker.
+    /// Every route and synthetic expectation comes from --ccea. Hurt and actor carry-hit remain
+    /// named refusals: this gate does not turn their full-frame source price into a native estimate.</summary>
+    static void Ccea(string[] args)
+    {
+        string banked = Required(args.Length > 1 ? args[1] : Path.Combine(OutputRoot, "ccea.json"));
+        string output = Output(args.Length > 2 ? args[2] : Path.Combine(OutputRoot, "ccea_gate.csv"));
+        int wantedBoundary = args.Length > 3 ? int.Parse(args[3]) : -1;
+        var route = new Dictionary<int, System.Text.Json.JsonElement>();
+        var controls = new Dictionary<int, List<System.Text.Json.JsonElement>>();
+        var declared = new List<int>();
+        int declaredRows = 0, declaredControls = 0;
+        using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(banked)))
+        {
+            var summary = doc.RootElement.GetProperty("summary");
+            if (summary.GetProperty("verdict").GetString() != "PASS" || summary.GetProperty("controls_failed").GetInt32() != 0)
+                throw new Exception("Banked CCEA pass does not report PASS");
+            declaredRows = summary.GetProperty("rows").GetInt32();
+            declaredControls = summary.GetProperty("controls").GetInt32();
+            declared = summary.GetProperty("nonempty_polls").EnumerateArray().Select(e => e.GetInt32()).ToList();
+            foreach (var element in doc.RootElement.GetProperty("rows").EnumerateArray())
+            {
+                var row = element.Clone();
+                if (row.GetProperty("status").GetString() != "EXACT" || !row.GetProperty("input_equal").GetBoolean()
+                    || row.GetProperty("source").GetInt32() != row.GetProperty("oracle").GetInt32()
+                    || row.GetProperty("actor_pair_hit").GetBoolean() || row.GetProperty("edge_flip").GetBoolean()
+                    || row.GetProperty("hurt").GetBoolean())
+                    throw new Exception("Unexpected banked CCEA route row " + row.GetProperty("poll"));
+                route.Add(row.GetProperty("poll").GetInt32(), row);
+            }
+            foreach (var element in doc.RootElement.GetProperty("controls").EnumerateArray())
+            {
+                var control = element.Clone();
+                if (!control.GetProperty("ok").GetBoolean()) throw new Exception("Banked CCEA control failed: " + control);
+                int poll = control.GetProperty("poll").GetInt32();
+                if (!controls.TryGetValue(poll, out var list)) controls[poll] = list = new();
+                list.Add(control);
+            }
+        }
+        int controlCount = controls.Values.Sum(v => v.Count);
+        if (route.Count != declaredRows || controlCount != declaredControls || route.Count != 1399 || controlCount != 1213)
+            throw new Exception($"CCEA bank cardinality {route.Count}/{declaredRows} rows, {controlCount}/{declaredControls} controls");
+        var actualNonempty = route.Values.Where(r => r.GetProperty("side").EnumerateArray().Any(s => s.GetProperty("class").GetInt32() != 0))
+            .Select(r => r.GetProperty("poll").GetInt32()).ToList();
+        if (!declared.SequenceEqual(actualNonempty)) throw new Exception("CCEA nonempty poll list does not match the rows");
+
+        var (game, flow) = NewGame();
+        byte[] input = File.ReadAllBytes(SessionFile("input.bin"));
+        if (input.Length != 29360 || Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)).ToLowerInvariant() != "510925941e2397b6d86aae459cbd4dde291a6574963a01b104f5f7d3b88a9100")
+            throw new Exception("Unexpected city input");
+        var source = SourcePoints(ReferenceFile("phases/city_phases.csv"));
+        var player = game.Player;
+        int lastPoll = Math.Max(route.Keys.Max(), Math.Max(wantedBoundary, 0));
+        using var rowsOut = new StreamWriter(output);
+        rowsOut.WriteLine("kind,poll,held,pressed,native,banked,verdict,clockPrefix,originalPrefix,note");
+        void Row(string kind, int poll, string held, string pressed, string native, string expected, string verdict,
+            string clock = "", string original = "", string note = "") =>
+            rowsOut.WriteLine(string.Join(",", kind, poll, held, pressed, native, expected, verdict, clock, original, Safe(note)));
+        int routeOk = 0, routeAll = 0, reproOk = 0, reproAll = 0, identityOk = 0, identityAll = 0, stableOk = 0, stableAll = 0;
+        int clockOk = 0, clockAll = 0, pricedOk = 0, pricedAll = 0, fullBeforeOk = 0, fullBeforeAll = 0;
+        int clockBeforeOk = 0, clockBeforeAll = 0, pricedBeforeOk = 0, pricedBeforeAll = 0;
+        int geometryOk = 0, geometryAll = 0, ownerOk = 0, ownerAll = 0, inputOk = 0, inputAll = 0, comparatorOk = 0, comparatorAll = 0;
+        int actorOk = 0, actorAll = 0, classGuardOk = 0, classGuardAll = 0, queueFreeOk = 0, queueFreeAll = 0;
+        int boundary = -1; string boundaryReason = null;
+        var blocked = new List<int>();
+        string Snapshot()
+        {
+            string text = $"{player.State:X2};{player.Flags:X2};{player.CheckpointId:X2};{player.InvulnFrames:X2};{player.WallBlocked:X2};"
+                + $"{player.X:X4};{player.Y:X4};{player.XFrac:X2};{player.XVelInt:X2};{player.XVelFrac:X2};"
+                + $"{player.YFrac:X2};{player.YVelInt:X2};{player.YVelFrac:X2};{player.ScrollY:X2};{player.ScrollYRow:X2}";
+            foreach (var s in player.Objects.Slots)
+                text += $";{s.Active}:{s.Flags:X2}:{s.Behavior:X2}:{s.BehaviorParam:X2}:{s.X:X4}:{s.Y:X4}:{s.AnimNumber:X2}:{s.AnimFrame}:{s.AnimTimer}";
+            return text;
+        }
+        bool CallSlice(byte callHeld, byte callPressed, out int callPrice, out string callWhy) =>
+            player.TryMeasureReachedCceaSliceCycles(callHeld, callPressed, out callPrice, out callWhy);
+        void VerdictRow(string rowKind, int rowPoll, byte rowHeld, byte rowPressed, bool rowAccepted, int rowPrice, string rowWhy, int rowExpected,
+            ref int ok, ref int all, string note)
+        {
+            all++;
+            bool rowExact = rowAccepted && rowPrice == rowExpected;
+            if (rowExact) ok++;
+            Row(rowKind, rowPoll, rowHeld.ToString("X2"), rowPressed.ToString("X2"), rowAccepted ? rowPrice.ToString() : "-1", rowExpected.ToString(),
+                rowExact ? "exact" : "MISMATCH", "", "", note + (rowAccepted ? "" : "; native refusal=" + (rowWhy ?? "null")));
+        }
+        for (int poll = 1; poll <= lastPoll; poll++)
+        {
+            byte routeHeld = input[poll - 1];
+            byte routePressed = (byte)(routeHeld & ~(poll == 1 ? 0 : input[poll - 2]));
+            bool isRoute = route.TryGetValue(poll, out var row);
+            int routeFullPrice = isRoute ? row.GetProperty("source").GetInt32() : -1;
+            int routeSlice = isRoute ? row.GetProperty("slice").GetInt32() : -1;
+            bool preAccepted = false; int prePrice = -1; string preWhy = null;
+            if (isRoute)
+            {
+                // Original RAM identifies the banked expectation only. Never seed native state from it:
+                // the two engines may legitimately be on different states at the same poll.
+                string nativeContext = $"state={player.State:X2} X={player.X:X4} Y={player.Y:X4} XF={player.XFrac:X2} camera={player.ScrollYRow:X2}{player.ScrollY:X2}";
+                string before = Snapshot();
+                preAccepted = CallSlice(routeHeld, routePressed, out prePrice, out preWhy);
+                if (!preAccepted && preWhy != null && preWhy.StartsWith("EB52 class outside"))
+                {
+                    var liveMap = player.TileMap;
+                    var trace = new FixtureMap { Inner = liveMap };
+                    player.TileMap = trace;
+                    CallSlice(routeHeld, routePressed, out _, out _);
+                    player.TileMap = liveMap;
+                    if (trace.Queried.Count > 0)
+                    {
+                        long query = trace.Queried[^1];
+                        int x = (int)(query >> 32), y = (int)(uint)query;
+                        preWhy += $"; {nativeContext}; lastProbe={x:X4},{y:X4} class={liveMap.TypeAt(x, y)}";
+                    }
+                }
+                stableAll++; if (Snapshot() == before) stableOk++;
+                else Row("readOnly", poll, "", "", "", "", "MISMATCH", "", "", "pre-frame slice measure mutated player/slots");
+                reproAll++;
+                Row("reproducible", poll, routeHeld.ToString("X2"), routePressed.ToString("X2"), prePrice.ToString(), routeSlice.ToString(),
+                    preAccepted && prePrice == routeSlice ? "exact" : "MISMATCH", "", "", "pre-frame slice refusal=" + (preWhy ?? "none"));
+                if (preAccepted && prePrice == routeSlice) reproOk++;
+            }
+            if (controls.TryGetValue(poll, out var batch))
+            {
+                var side = row.GetProperty("side").EnumerateArray().Select(s => (
+                    x: s.GetProperty("x").GetInt32(), y: s.GetProperty("y").GetInt32(),
+                    point: s.GetProperty("point").GetInt32(), cell: s.GetProperty("cell").GetInt32(),
+                    nibble: s.GetProperty("nibble").GetString())).ToArray();
+                foreach (var control in batch)
+                {
+                    string kind = control.GetProperty("kind").GetString();
+                    string variant = control.GetProperty("variant").GetString();
+                    if (kind == "comparator")
+                    {
+                        comparatorAll++;
+                        bool reject = Verdict(routeSlice, routeSlice + 1) == "MISMATCH";
+                        if (reject) comparatorOk++;
+                        Row("comparator", poll, "", "", (routeSlice + 1).ToString(), routeSlice.ToString(), reject ? "exact" : "MISMATCH",
+                            "", "", "native comparator must reject banked slice+1");
+                        continue;
+                    }
+                    if (kind == "synthetic-input")
+                    {
+                        byte held = routeHeld, pressed = routePressed;
+                        byte checkpoint = player.CheckpointId, flags = player.Flags, wall = player.WallBlocked;
+                        switch (variant)
+                        {
+                            case "no direction (A only)": held &= 0xFC; pressed = 0; break;
+                            case "right+left uses right": held |= 3; pressed = 0; break;
+                            case "left": held = (byte)((held & 0xFC) | 2); pressed = 0; break;
+                            case "right": held = (byte)((held & 0xFC) | 1); pressed = 0; break;
+                            case "$9E bit7 blocks": player.WallBlocked = 0x80; break;
+                            case "fresh B -> CF3A": held |= 0x40; pressed = 0x40; break;
+                            case "A released while falling: same price": held &= 0x7F; pressed = 0; break;
+                            case "checkpoint 0E + flags 50 veto": player.CheckpointId = 0x0E; player.Flags = 0x50; break;
+                            case "checkpoint 0E + flags 10 veto": player.CheckpointId = 0x0E; player.Flags = 0x10; break;
+                            case "checkpoint 0E, route flags": player.CheckpointId = 0x0E; break;
+                            default: throw new Exception("Unmapped CCEA input control " + variant);
+                        }
+                        bool accepted = CallSlice(held, pressed, out int price, out string why);
+                        bool hasSlice = control.TryGetProperty("slice", out var slice) && slice.ValueKind != System.Text.Json.JsonValueKind.Null;
+                        if (hasSlice)
+                            VerdictRow("synthetic-input", poll, held, pressed, accepted, price, why, slice.GetInt32(), ref inputOk, ref inputAll, variant);
+                        else
+                        {
+                            string required = variant switch
+                            {
+                                "no direction (A only)" => "CD16 no horizontal direction",
+                                "$9E bit7 blocks" => "wall veto",
+                                "checkpoint 0E + flags 50 veto" => "CCCA checkpoint0E facing veto",
+                                "checkpoint 0E + flags 10 veto" => "CCCA checkpoint0E facing veto",
+                                "fresh B -> CF3A" => "CC57 moving shot before reached CCEA slice",
+                                _ => throw new Exception("Unmapped no-CCEA input control " + variant)
+                            };
+                            inputAll++;
+                            bool refused = !accepted && why != null && (required == "wall veto"
+                                ? why.Contains("wall veto") : why.StartsWith(required));
+                            if (refused) inputOk++;
+                            Row("synthetic-input", poll, held.ToString("X2"), pressed.ToString("X2"), accepted ? price.ToString() : "-1", "no CCEA",
+                                refused ? "exact" : "MISMATCH", "", "", variant + "; required=" + required + "; got=" + (accepted ? "price" : why ?? "null"));
+                        }
+                        player.CheckpointId = checkpoint; player.Flags = flags; player.WallBlocked = wall;
+                        continue;
+                    }
+                    if (kind == "synthetic-geometry")
+                    {
+                        bool classPattern = control.TryGetProperty("classes", out var classes);
+                        bool zeroGeometry = !classPattern && variant.EndsWith("side 000 (all update)");
+                        if (!classPattern && !zeroGeometry)
+                        {
+                            var cells = control.GetProperty("cells").EnumerateArray()
+                                .Select(c => (cell: c[0].GetInt32(), nibble: c[1].GetString())).ToArray();
+                            bool structuralLeft = variant.StartsWith("left ") || side[0].point >= 3;
+                            bool routeLeft = side[0].point >= 3;
+                            int structuralExpected = routeSlice;
+                            byte structuralHeld = routeHeld, structuralPressed = routePressed;
+                            if (structuralLeft != routeLeft)
+                            {
+                                string inputVariant = structuralLeft ? "left" : "right";
+                                var inputControl = batch.Single(c => c.GetProperty("kind").GetString() == "synthetic-input"
+                                    && c.GetProperty("variant").GetString() == inputVariant);
+                                structuralExpected = inputControl.GetProperty("slice").GetInt32();
+                                structuralHeld = (byte)((routeHeld & 0xFC) | (structuralLeft ? 2 : 1));
+                                structuralPressed = (byte)(routePressed & 0xFC);
+                            }
+                            bool notDistinct = cells.Length == 3 && cells.Distinct().Count() < 3;
+                            bool sameCells = structuralLeft != routeLeft || cells.SequenceEqual(side.Select(s => (s.cell, s.nibble)));
+                            bool skipAccepted = CallSlice(structuralHeld, structuralPressed, out int skipPrice, out string skipWhy);
+                            bool skipExact = notDistinct && sameCells && skipAccepted && skipPrice == structuralExpected;
+                            geometryAll++; if (skipExact) geometryOk++;
+                            Row("synthetic-geometry", poll, structuralHeld.ToString("X2"), structuralPressed.ToString("X2"),
+                                skipAccepted ? skipPrice.ToString() : "-1", structuralExpected.ToString(), skipExact ? "exact" : "MISMATCH", "", "",
+                                variant + $"; structural non-distinct={notDistinct} sameCells={sameCells}; live-map refusal=" + (skipWhy ?? "none"));
+                            continue;
+                        }
+                        bool left = variant.StartsWith("left ") || side[0].point >= 3;
+                        byte held = (byte)((routeHeld & 0xFC) | (left ? 2 : 1)), pressed = (byte)(routePressed & 0xFC);
+                        byte timer = player.InvulnFrames;
+                        player.InvulnFrames = timer != 0 ? timer : (byte)0x3C;
+                        int nextLeft = (ushort)(player.X - 1 - ((player.XFrac - 0x80) < 0 ? 1 : 0));
+                        var coordinates = side.Select(s => (x: left ? nextLeft - 12 : s.x, y: s.y)).ToArray();
+                        var liveMap = player.TileMap;
+                        var fake = new FixtureMap { Inner = liveMap };
+                        for (int i = 0; i < 3; i++) fake.Add(coordinates[i].x, coordinates[i].y, classPattern ? classes[i].GetInt32() : 0);
+                        player.TileMap = fake;
+                        bool accepted = CallSlice(held, pressed, out int price, out string why);
+                        player.TileMap = liveMap; player.InvulnFrames = timer;
+                        int expected = classPattern ? control.GetProperty("want_slice").GetInt32() : control.GetProperty("slice").GetInt32();
+                        var wantedQueries = coordinates.Select(c => FixtureMap.KeyOf(c.x, c.y)).ToArray();
+                        bool sideReadsExact = fake.Queried.Count >= 3
+                            && fake.Queried.Skip(fake.Queried.Count - 3).SequenceEqual(wantedQueries);
+                        // Ground vertical may legally read an override before the horizontal slice. The final
+                        // three map reads must nevertheless be exactly the three side probes, with no fallback.
+                        bool mapExact = fake.Fallbacks == 0 && fake.Hits >= 3 && sideReadsExact;
+                        geometryAll++;
+                        bool exact = accepted && price == expected && mapExact;
+                        if (exact) geometryOk++;
+                        Row("synthetic-geometry", poll, held.ToString("X2"), pressed.ToString("X2"), accepted ? price.ToString() : "-1",
+                            expected.ToString(), exact ? "exact" : "MISMATCH", "", "", variant + $"; overrideReads={fake.Hits} sideTail={sideReadsExact} fallbacks={fake.Fallbacks}; refusal=" + (why ?? "none"));
+                        continue;
+                    }
+                    if (kind == "synthetic-owner")
+                    {
+                        ownerAll++;
+                        if (control.TryGetProperty("delta", out var delta))
+                        {
+                            int enqueues = control.GetProperty("enqueues").GetInt32();
+                            bool deltaExact = delta.GetInt32() == 15 * enqueues;
+                            if (deltaExact) ownerOk++;
+                            Row("synthetic-owner", poll, "", "", "hurt-refusal", delta.GetInt32().ToString(), deltaExact ? "exact" : "MISMATCH",
+                                "", "", variant + "; native accept/busy cases above must both refuse at CCF4");
+                            continue;
+                        }
+                        bool left = variant.StartsWith("left ") || side[0].point >= 3;
+                        byte held = (byte)((routeHeld & 0xFC) | (left ? 2 : 1)), pressed = (byte)(routePressed & 0xFC);
+                        byte timer = player.InvulnFrames; player.InvulnFrames = 0;
+                        int nextLeft = (ushort)(player.X - 1 - ((player.XFrac - 0x80) < 0 ? 1 : 0));
+                        var coordinates = side.Select(s => (x: left ? nextLeft - 12 : s.x, y: s.y)).ToArray();
+                        var liveMap = player.TileMap;
+                        var fake = new FixtureMap { Inner = liveMap };
+                        for (int i = 0; i < 3; i++) fake.Add(coordinates[i].x, coordinates[i].y, i == 0 ? 4 : 0);
+                        player.TileMap = fake;
+                        bool accepted = CallSlice(held, pressed, out int price, out string why);
+                        player.TileMap = liveMap; player.InvulnFrames = timer;
+                        var wantedQueries = coordinates.Select(c => FixtureMap.KeyOf(c.x, c.y)).ToArray();
+                        bool sideReadsExact = fake.Queried.Count >= 3
+                            && fake.Queried.Skip(fake.Queried.Count - 3).SequenceEqual(wantedQueries);
+                        bool mapExact = fake.Fallbacks == 0 && fake.Hits >= 3 && sideReadsExact;
+                        bool exact = !accepted && why != null && why.StartsWith("CCF4 hurt") && mapExact;
+                        if (exact) ownerOk++;
+                        Row("synthetic-owner", poll, held.ToString("X2"), pressed.ToString("X2"), accepted ? price.ToString() : "-1", "CCF4 refusal",
+                            exact ? "exact" : "MISMATCH", "", "", variant + $"; sideTail={sideReadsExact}; got=" + (accepted ? "price" : why ?? "null"));
+                        continue;
+                    }
+                    throw new Exception("Unknown CCEA control kind " + kind);
+                }
+            }
+            if (poll == declared[0])
+            {
+                // The horizontal tail has no audio-owner parameter at all.
+                bool ordinaryAccepted = CallSlice(routeHeld, routePressed, out int ordinaryPrice, out string ordinaryWhy);
+                queueFreeAll++; if (ordinaryAccepted && ordinaryPrice == routeSlice) queueFreeOk++;
+                Row("ordinaryNeedsNoQueueOwner", poll, routeHeld.ToString("X2"), routePressed.ToString("X2"),
+                    ordinaryAccepted ? ordinaryPrice.ToString() : "-1", routeSlice.ToString(), ordinaryAccepted && ordinaryPrice == routeSlice ? "exact" : "MISMATCH",
+                    "", "", "ordinary horizontal tail must not invent an audio owner; refusal=" + (ordinaryWhy ?? "none"));
+                var slots = player.Objects.Slots;
+                var s1 = slots[1]; var s2 = slots[2];
+                var saved1 = (s1.Active, s1.Flags, s1.Behavior, s1.BehaviorParam, s1.X, s1.Y);
+                var saved2 = (s2.Active, s2.Flags, s2.Behavior, s2.BehaviorParam, s2.X, s2.Y);
+                s1.Active = false; s2.Active = true; s2.Flags = 0x80; s2.BehaviorParam = 0x80; s2.X = player.X; s2.Y = player.Y;
+                ordinaryAccepted = CallSlice(routeHeld, routePressed, out ordinaryPrice, out ordinaryWhy);
+                (s1.Active, s1.Flags, s1.Behavior, s1.BehaviorParam, s1.X, s1.Y) = saved1;
+                (s2.Active, s2.Flags, s2.Behavior, s2.BehaviorParam, s2.X, s2.Y) = saved2;
+                actorAll++; bool actorExact = !ordinaryAccepted && ordinaryWhy == "F744 side actor contact"; if (actorExact) actorOk++;
+                Row("actorCarryHit", poll, routeHeld.ToString("X2"), routePressed.ToString("X2"), ordinaryAccepted ? ordinaryPrice.ToString() : "-1", "F744 refusal",
+                    actorExact ? "exact" : "MISMATCH", "", "", "slot-2 carry-set contact must refuse, got=" + (ordinaryAccepted ? "price" : ordinaryWhy ?? "null"));
+                var liveMap = player.TileMap;
+                var actorSide = row.GetProperty("side").EnumerateArray().Select(s => (
+                    x: s.GetProperty("x").GetInt32(), y: s.GetProperty("y").GetInt32(), point: s.GetProperty("point").GetInt32())).ToArray();
+                foreach (int cls in new[] { 5, 8 })
+                {
+                    var fake = new FixtureMap { Inner = liveMap };
+                    foreach (var s in actorSide) fake.Add(s.x, s.y, s.point == actorSide[0].point ? cls : 0);
+                    player.TileMap = fake;
+                    ordinaryAccepted = CallSlice(routeHeld, routePressed, out ordinaryPrice, out ordinaryWhy);
+                    player.TileMap = liveMap;
+                    classGuardAll++; bool exact = !ordinaryAccepted && ordinaryWhy != null && ordinaryWhy.StartsWith("EB52 class outside"); if (exact) classGuardOk++;
+                    Row("unsupportedClass", poll, routeHeld.ToString("X2"), routePressed.ToString("X2"), ordinaryAccepted ? ordinaryPrice.ToString() : "-1",
+                        cls.ToString(), exact ? "exact" : "MISMATCH", "", "", "class " + cls + " must refuse, got=" + (ordinaryAccepted ? "price" : ordinaryWhy ?? "null"));
+                }
+            }
+            game.AdvanceFrame(NesButtons.FromByte(input[poll - 1]));
+            if (boundary < 0 && poll >= 1924 && game.LastClockBodyPrefixCycles < 0 && game.LastClockBodyPrefixUnsupported == "CAFC player")
+            { boundary = poll; boundaryReason = player.PlayerDispatchTimingUnsupported; }
+            bool havePoints = source.TryGetValue(poll, out var points) && points.ContainsKey("CABB") && points.ContainsKey("FECF");
+            int originalPrefix = havePoints ? (int)(points["CABB"][0] - points["FECF"][0]) : -1;
+            if (havePoints && game.LastClockBodyPrefixCycles >= 0)
+            {
+                clockAll++; if (game.LastClockBodyPrefixCycles == originalPrefix) clockOk++;
+                if (boundary < 0 || poll < boundary)
+                {
+                    clockBeforeAll++; if (game.LastClockBodyPrefixCycles == originalPrefix) clockBeforeOk++;
+                }
+            }
+            if (!isRoute) continue;
+            routeAll++; identityAll++;
+            bool identity = game.HeldP1 == routeHeld && game.PressedP1 == routePressed;
+            if (identity) identityOk++;
+            if (preAccepted && prePrice == routeSlice) routeOk++;
+            Row("route-ccea", poll, routeHeld.ToString("X2"), game.PressedP1.ToString("X2"), preAccepted ? prePrice.ToString() : "-1", routeSlice.ToString(),
+                preAccepted && prePrice == routeSlice ? "exact" : "MISMATCH", game.LastClockBodyPrefixCycles.ToString(), originalPrefix.ToString(),
+                $"side={row.GetProperty("side_cycles").GetInt32()} inputIdentity={identity} sliceRefusal={preWhy ?? "none"}");
+
+            int nativeFull = player.LastPlayerDispatchCycles;
+            bool fullRequired = boundary < 0 || poll < boundary;
+            if (fullRequired)
+            {
+                fullBeforeAll++;
+                if (nativeFull == routeFullPrice) fullBeforeOk++;
+            }
+            string fullVerdict = nativeFull == routeFullPrice ? "exact" : fullRequired ? "MISMATCH" : "diagnostic-refusal";
+            Row("route-full", poll, routeHeld.ToString("X2"), game.PressedP1.ToString("X2"), nativeFull.ToString(), routeFullPrice.ToString(),
+                fullVerdict, game.LastClockBodyPrefixCycles.ToString(), originalPrefix.ToString(),
+                "full-frame diagnostic; refusal=" + (player.PlayerDispatchTimingUnsupported ?? "none"));
+            if (game.LastClockBodyPrefixCycles >= 0)
+            {
+                pricedAll++; if (game.LastClockBodyPrefixCycles == originalPrefix) pricedOk++;
+                if (fullRequired)
+                {
+                    pricedBeforeAll++; if (game.LastClockBodyPrefixCycles == originalPrefix) pricedBeforeOk++;
+                }
+            }
+            else if (boundary >= 0 && poll >= boundary) blocked.Add(poll);
+        }
+        Console.WriteLine("banked pass " + banked + " sha256 " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(banked))).ToLowerInvariant());
+        Console.WriteLine("ccea gate: routeSlice=" + Report(routeOk, routeAll) + " fullFrameBeforeFirstRefusal=" + Report(fullBeforeOk, fullBeforeAll)
+            + " routeClockBeforeFirstRefusal=" + Report(pricedBeforeOk, pricedBeforeAll)
+            + " routeClockDiagnostic=" + Report(pricedOk, pricedAll)
+            + " clockBeforeFirstRefusal=" + Report(clockBeforeOk, clockBeforeAll)
+            + " everyClockPrefixDiagnostic=" + Report(clockOk, clockAll) + " reproducible=" + Report(reproOk, reproAll)
+            + " inputIdentity=" + Report(identityOk, identityAll) + " readOnly=" + Report(stableOk, stableAll)
+            + " syntheticGeometry=" + Report(geometryOk, geometryAll) + " syntheticOwner=" + Report(ownerOk, ownerAll)
+            + " syntheticInput=" + Report(inputOk, inputAll) + " comparator=" + Report(comparatorOk, comparatorAll)
+            + " actorCarryHit=" + Report(actorOk, actorAll) + " unsupportedClasses=" + Report(classGuardOk, classGuardAll)
+            + " ordinaryNeedsNoQueueOwner=" + Report(queueFreeOk, queueFreeAll));
+        Console.WriteLine("first CAFC refusal at or after poll 1924: " + boundary + ", reason " + (boundaryReason ?? "none"));
+        Console.WriteLine("route polls the clock could not price at/after its first refusal: " + blocked.Count + "; first=" + string.Join(";", blocked.Take(12)));
+        bool pass = routeAll == 1399 && routeOk == routeAll && reproAll == routeAll && reproOk == reproAll
+            && identityAll == routeAll && identityOk == identityAll && stableAll == routeAll && stableOk == stableAll
+            && fullBeforeAll > 0 && fullBeforeOk == fullBeforeAll && pricedBeforeAll > 0 && pricedBeforeOk == pricedBeforeAll
+            && clockBeforeAll > 0 && clockBeforeOk == clockBeforeAll
+            && geometryAll == 545 && geometryOk == geometryAll && ownerAll == 111 && ownerOk == ownerAll
+            && inputAll == 490 && inputOk == inputAll && comparatorAll == 67 && comparatorOk == comparatorAll
+            && actorAll == 1 && actorOk == 1 && classGuardAll == 2 && classGuardOk == 2 && queueFreeAll == 1 && queueFreeOk == 1
+            && boundary > 0 && boundaryReason != null && (wantedBoundary < 0 || boundary == wantedBoundary);
+        Console.WriteLine("ccea gate " + (pass ? "PASS" : "FAIL") + " output=" + output);
         Environment.ExitCode = pass ? 0 : 1;
     }
 

@@ -1093,7 +1093,7 @@ def ccea_controls(p, ram, bank7, cpu, info):
             zc, zi, ze = run(zero)
             add('synthetic-geometry', tag + 'side 000 (all update)',
                 zi is not None and zi['skipped'] == [] and zi['side_max'] == 0 and zi['push'] is None,
-                source=zc.cyc if zc else ze)
+                source=zc.cyc if zc else ze, slice=zi['slice'] if zi else None)
             if zi is not None:
                 patterns = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (2, 1, 0), (1, 2, 0), (2, 0, 0),
                             (3, 0, 0), (0, 0, 3), (4, 0, 0), (7, 0, 0), (6, 0, 0)]
@@ -1226,7 +1226,8 @@ def ccea_controls(p, ram, bank7, cpu, info):
         else:
             got = i['direction']
         add('synthetic-input', name, got == want, want=want, got=got,
-            source=c.cyc if c else err)
+            source=c.cyc if c else err, slice=i['slice'] if i else None,
+            direction=i['direction'] if i else None)
     add('comparator', 'comparator rejects source+1', verdict(cpu.cyc, cpu.cyc + 1) == 'MISMATCH')
     return out
 

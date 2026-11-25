@@ -512,7 +512,7 @@ namespace Darkwing.Core
             return cycles;
         }
 
-        private int ExpandedGroundVertical(out int nextY, out int maximum)
+        private int ExpandedGroundVertical(out int nextY, out int maximum, int probeMaximum = 3)
         {
             if (YVelInt >= 0 || _hookLatch != 0) throw new NotSupportedException("F2D7 ground rise/hook path");
             int fraction = YFrac - YVelFrac;
@@ -535,7 +535,7 @@ namespace Darkwing.Core
                 nextY = landY;
                 return head;
             }
-            int probe = ExpandedProbeSet(X, nextY, 6, out maximum, out int lastY, 3);
+            int probe = ExpandedProbeSet(X, nextY, 6, out maximum, out int lastY, probeMaximum);
             int nibble = lastY & 15;
             if (maximum == 0 || maximum == 2 || (maximum == 1 && nibble >= 8)) throw new NotSupportedException("F360 ground unlatch/hook dance");
             int cycles = 3 + 3 + 4 + 3 + 4 + 3 + 4 + ScrollBranch(0xF2E8, 0xF2ED, true) + 6 + integrate;
@@ -552,6 +552,55 @@ namespace Darkwing.Core
             return cycles + 6 + snap + 6 + 2 + 5 + 2 + 5 + 6 + 2 + 6;
         }
 
+        /// <summary>Price only the reached horizontal call and its CCEA tail. This measurement is
+        /// independent of later vertical/animation refusals and never seeds or advances game state.</summary>
+        public bool TryMeasureReachedCceaSliceCycles(byte held, byte pressed, out int cycles, out string unsupported)
+        {
+            cycles = -1;
+            unsupported = null;
+            try
+            {
+                if (State is not (0 or 1)) throw new NotSupportedException("CD0E state outside00/01 CCEA slice");
+                if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
+                int direction = held & 3;
+                if (direction == 0) throw new NotSupportedException("CD16 no horizontal direction");
+                bool right = (direction & 1) != 0;
+                if ((WallBlocked & 0x80) != 0) throw new NotSupportedException(right ? "CCC2 wall veto" : "CCE1 wall veto");
+                if (right && CheckpointId == 0x0E && Flags is 0x50 or 0x10)
+                    throw new NotSupportedException("CCCA checkpoint0E facing veto");
+                int coordinateY = Y;
+                byte velocityFraction = 0x80, velocityInteger = 1;
+                if (State == 0)
+                {
+                    // Only snapped Y is consumed here. A class-4 floor belongs to the vertical path;
+                    // it must not reject the independent horizontal price before its own side probe.
+                    ExpandedGroundVertical(out coordinateY, out _, 4);
+                    var slot = Objects.Slots[0];
+                    if ((pressed & 0x40) != 0)
+                    {
+                        ExpandedBulletBudget(out bool shotAllowed);
+                        if (shotAllowed) throw new NotSupportedException("CC57 moving shot before reached CCEA slice");
+                    }
+                    if (slot.AnimNumber == 5) throw new NotSupportedException("CC73 fire pose before reached CCEA slice");
+                    if ((pressed & 0x80) == 0)
+                    {
+                        int frame = slot.AnimFrame, timer = slot.AnimTimer;
+                        if (slot.AnimNumber != 3) frame = timer = 0;
+                        if (frame == 4 && timer == 6) { frame = 1; timer = 0; }
+                        if (frame == 0 && timer < 4) { velocityFraction = 0x48; velocityInteger = 0; }
+                    }
+                }
+                int horizontal = ExpandedHorizontalSimple(X, coordinateY, right, velocityFraction, velocityInteger, right ? 0 : 3);
+                cycles = horizontal + (right ? 3 : 0) + 3 + 2 + ScrollBranch(0xCCEE, 0xCD0D, true) + 6;
+                return true;
+            }
+            catch (NotSupportedException exception)
+            {
+                unsupported = exception.Message;
+                return false;
+            }
+        }
+
         private int ExpandedHorizontalSimple(int coordinateX, int coordinateY, bool right, byte velocityFraction,
             byte velocityInteger, int first, bool refuseSolidSide = false)
         {
@@ -563,26 +612,43 @@ namespace Darkwing.Core
             if (right ? lowX > 255 : lowX < 0) integrate += 4 + 2 + 5;
             integrate += 6;
             int pair = TimingRejectedHorizontalPair(nextX, coordinateY);
-            int probe = ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, 3);
+            bool reachedCcea = State is 0 or 1;
+            int probe = ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, reachedCcea ? 7 : 3, reachedCcea);
             // $F248/$F2A3 snap on a solid side probe is priced only where that snap was itself verified
-            // ($CC53 walk); a caller that has not verified it refuses instead of estimating.
+            // ($CC53 walk and the reached $CCEA tail); the $0B caller has not verified it.
             if (refuseSolidSide && maximum >= 3) throw new NotSupportedException(right ? "F248 solid side snap" : "F2A3 solid side snap");
             int cycles = 3 + 3 + 6 + integrate + 2 + ScrollBranch(right ? 0xF209 : 0xF25D, right ? 0xF23F : 0xF29A, false) + 6 + pair;
             cycles += ScrollBranch(right ? 0xF20E : 0xF262, right ? 0xF23F : 0xF29A, true) + 6 + probe;
+            if (reachedCcea)
+            {
+                // EBAA..EBBC is already in ExpandedProbeSet. Class 6 leaves through EBE3 (+2),
+                // class 7 through EBDB (+17); both return side_max zero and do not call a push.
+                if (maximum == 6) { cycles += 2; maximum = 0; }
+                else if (maximum == 7) { cycles += 17; maximum = 0; }
+                // CCF4 changes state/animation/audio and continues beyond this price-only slice.
+                if (maximum == 4 && InvulnFrames == 0) throw new NotSupportedException("CCF4 hurt outside reached price slice");
+            }
             cycles += 3 + 2 + ScrollBranch(right ? 0xF246 : 0xF2A1, right ? 0xF24B : 0xF2A6, maximum < 3);
-            if (maximum >= 3) cycles += 6 + (right ? 3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 5 + 6 : 3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 5 + 6);
+            if (maximum >= 3 && (!reachedCcea || maximum <= 4)) cycles += 6 + (right ? 3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 5 + 6 : 3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 5 + 6);
+            // The callers already charge CCEA..CD0D = 15. A non-hurt class-4 timer adds CCEF/CCEA = 5.
+            if (reachedCcea && maximum == 4 && InvulnFrames != 0) cycles += 5;
             return cycles + 4 + 2 + 5 + 6;
         }
 
-        private int ExpandedProbeSet(int coordinateX, int coordinateY, int first, out int maximum, out int lastY, int allowedMaximum = 1)
+        private int ExpandedProbeSet(int coordinateX, int coordinateY, int first, out int maximum, out int lastY, int allowedMaximum = 1,
+            bool reachedHorizontal = false)
         {
-            int cycles = 3 + 2 + ScrollBranch(0xEB56, 0xEB60, false) + 4 + 2 + 5 + 2 + 3;
             maximum = 0;
             lastY = 0;
+            // Air01Timing still has its historical duplicate pre-probe. Its result is discarded;
+            // the real horizontal helper below owns the only map reads and the classification.
+            if (State is 0 or 1 && first is 0 or 3 && !reachedHorizontal) return 0;
+            int cycles = 3 + 2 + ScrollBranch(0xEB56, 0xEB60, false) + 4 + 2 + 5 + 2 + 3;
             for (int point = 0; point < 3; point++)
             {
                 int pointCycles = ExpandedPoint(coordinateX, coordinateY, first + point, out int pointRow, out int rawClass, out lastY);
-                if (rawClass > allowedMaximum) throw new NotSupportedException("EB52 class outside verified slice");
+                if (rawClass > allowedMaximum || (reachedHorizontal && rawClass == 5))
+                    throw new NotSupportedException("EB52 class outside verified slice");
                 bool lower = rawClass < maximum;
                 cycles += 3 + 6 + pointCycles + 3 + 5 + 3 + ScrollBranch(0xEB70, 0xEB9A, lower);
                 if (!lower)
@@ -826,12 +892,18 @@ namespace Darkwing.Core
                 bool belowCamera = pointY >= ((ScrollYRow << 8) | ScrollY);
                 cycles += ScrollBranch(0xEC58, 0xEC62, belowCamera);
                 if (!belowCamera)
-                {
                     cycles += 2 + ScrollBranch(0xEC5C, 0xEC62, false) + 2 + ScrollBranch(0xEC60, 0xEC65, point < 6);
-                    if (point < 6) throw new NotSupportedException("EC65 camera-clamped side probe");
+                bool clampToCamera = !belowCamera && point < 6;
+                if (!clampToCamera)
+                {
+                    rawClass = 0;
+                    return cycles + 2 + 6;
                 }
-                rawClass = 0;
-                return cycles + 2 + 6;
+                // EC65/EC69 copy the camera $FA/$FB into the probe $07/$08, then EC6D reads the map.
+                cycles += 12;
+                lowY = ScrollY;
+                pointRow = ScrollYRow;
+                pointY = (ScrollYRow << 8) | ScrollY;
             }
             rawClass = _tiles.TypeAt(pointX, pointY);
             cycles += 71;
