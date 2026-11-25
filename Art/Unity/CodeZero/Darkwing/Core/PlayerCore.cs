@@ -76,7 +76,10 @@ namespace Darkwing.Core
         public byte Flags = 0xD0;       // $0400 (active|facing)
 
         // --- RAM-equivalent state used by the enemy/boss port (addresses in comments) ---
-        public byte AreaId;             // $31 (world/area index)
+        /// <summary>$31 as the enemy/boss bodies read it; the same byte as <see cref="WorldId"/>.
+        /// A separate copy was only refreshed by the clear sequence, so mission 2 kept reading
+        /// world 0 (Wolfduck took the $F893 anim $9A instead of $6B).</summary>
+        public byte AreaId { get => WorldId; set => WorldId = value; }
         public byte PendingWeaponIcon;  // $05BA HUD icon code from weapon pickups
         public byte PendingScreenEffect;// $1A screen-effect trigger ($8A/$8B/$88/$FF)
         public byte PendingSpawnType;   // $042E boss drop request (Bushroot vines $52)
@@ -1286,19 +1289,14 @@ namespace Darkwing.Core
                 return;
             }
 
-            if ((pressed & 0x80) != 0) // A pressed → jump ($CBB7 → JMP $CD0E)
+            if ((pressed & 0x80) != 0) // A pressed → jump ($CBB7-$CBCB)
             {
                 YVelInt = 4; YVelFrac = 0xE5;
                 State = 1;
-                if (Objects != null)
-                {
-                    var sj = Objects.Slots[0];
-                    sj.AnimNumber = (byte)(((held & 0x08) != 0) ? 0x0D : 0x11); // jump / reach-up
-                    sj.AnimFrame = 0;
-                    sj.AnimTimer = 0;
-                }
-                VerticalPhysics(held, pressed); // impulse integrates in the same frame
-                AirborneControl(held);
+                // $CBCB JMP $CD0E: the air handler serves the impulse frame itself — steering,
+                // the up/reach latch, an A+B shot ($CD2C-$CD3B), the vertical service and the
+                // $CDBE anim write all happen in this frame.
+                AirState(held, pressed);
                 return;
             }
 
@@ -2199,7 +2197,9 @@ namespace Darkwing.Core
             byte anim = Objects?.Slots[0].AnimNumber ?? 0;        // $D29A LDA $0420
             if (anim != 0x0B && anim != 0x0C) goto knockback;     // $D29F/$D2A3
             if (StateTimer != 0) { StateTimer--; return; }        // $D2AA/$D2C0
-            State = State == 0x0E ? SavedState : (byte)1;          // $D2AC-$D2BD
+            // $D2AC-$D2BD: $04 → $D2B6, $0E → $D2BB ($50=1), anything else falls into $D2B6
+            // ($50=$58). Reached through table entry $06 only, so the held hurt restores $58.
+            State = State == 0x0E ? (byte)1 : SavedState;
             return;
         knockback:
             HurtGroundState(held, pressed);

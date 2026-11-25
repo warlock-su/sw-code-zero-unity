@@ -1,0 +1,332 @@
+{
+ "task": "ZERO-92",
+ "executor": "Claude (Пельмень, pel.claude@beholder.learn.su)",
+ "branch": "codex/zero92-claude-mission2",
+ "sourceCommit": "c89a572da954d60b3e1f698fea17d2c9cd2d22c9",
+ "sourceSha256": {
+  "Art/Unity/CodeZero/Darkwing/Core/DarkwingGame.cs": "4f752eb383278cc93c105004e8eea3736727a9d0a53ef01a3bf94f5cb1d02c78",
+  "Art/Unity/CodeZero/Darkwing/Core/GameFlow.MapResident.cs": "b9d3ca5ff608fbeb01788dadb1c00c9f663556afe9c1099cc7e7741e1db50139",
+  "Art/Unity/CodeZero/Darkwing/Core/PlayerCore.cs": "7faecef94a78767205d6b91c2930220f497e7a7f086b8e7b983ee45b4911375f",
+  "Art/Unity/CodeZero/Darkwing/Core/PlayerCore.DispatchTiming.cs": "b3175b648f63a4c787ce6e15164cff0497a5ff7e8afb1996e4cb26eb636c9ea2",
+  "Art/Unity/CodeZero/Darkwing/Core/PlayerCore.ReachedDispatchTiming.cs": "0ee716a408c05cd3c65c2014478e90b74c3ab07fb31fcac7780404527c98c1c2",
+  "Art/Unity/CodeZero/Darkwing/Core/EnemyBehaviors.cs": "2486d24e18a4dc7d40683db357f520431a49d49aa1f608e232dc875ed4338822",
+  "Art/Unity/CodeZero/Darkwing/Core/ActorBank6Timing.cs": "db884f446244742d12abc77eb3cd282b0414e92c0b8b38da5b7244a2b0e9a519",
+  "Art/Tools/DarkwingResearch/stand/stand.py": "15f8cd183df68f8c3dc1a47669dd04181b3c35040b51f5bd599d5eb5fe7d592c",
+  "Art/Tools/DarkwingResearch/run_check.py": "013493b9fe77229d9af7725f969b0b29641947d926c3f5bcaf6894414a3ae080",
+  "Art/Tools/DarkwingResearch/build_player.py": "7a819a34a0ce66b930c8b7562684f5be46aebd124b44e95d70444c8d7639b32b"
+ },
+ "input": {
+  "path": "Art/Playthroughs/20261031T021326Z/input.bin",
+  "bytes": 77688,
+  "sha256": "ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6"
+ },
+ "references": {
+  "mesen20k": {
+   "path": "Art/Temp/ZERO-92/baseline/reference/mesen-20k.bin",
+   "sha256": "1cf6a443617ea21c185aa0731114878a250cce3ca6f563306471f7d202f95dd3"
+  },
+  "cRam": {
+   "path": "Art/Temp/ZERO-92/baseline/reference/c-ram.bin",
+   "sha256": "6983dbb75cda7239f4d57aac54d4c281b45c35bf81816698e3ebbd7dcf702ebb",
+   "note": "USA C oracle, interpreter run reproduces it byte-exact for the first 17400 records"
+  }
+ },
+ "fixes": [
+  {
+   "poll": 17397,
+   "rom": "$D990 JSR $C8B5 -> $DD57, RTS into $CA43",
+   "change": "first frame after the post-clear entry fade runs only the $CA43 tail"
+  },
+  {
+   "poll": 19209,
+   "rom": "$D2AC-$D2BD",
+   "change": "held hurt restores $58 unless $50=$0E"
+  },
+  {
+   "poll": 21752,
+   "rom": "$CB5F/$CB75 -> $D626 for $0B and $10",
+   "change": "state-10 rising pass priced"
+  },
+  {
+   "poll": 23314,
+   "rom": "$991D",
+   "change": "heavy charger walks unless $31=3"
+  },
+  {
+   "poll": 23358,
+   "rom": "$9983/$998F BNE $9948",
+   "change": "drop frames run the patrol timer"
+  },
+  {
+   "poll": 23477,
+   "rom": "$9A3F-$9A6C, $9A88",
+   "change": "patroller turn DEC and partner count"
+  },
+  {
+   "poll": 24667,
+   "rom": "$9C8A-$9DB2",
+   "change": "diver rewritten from listing"
+  },
+  {
+   "poll": 24730,
+   "rom": "$9BC9-$9C89",
+   "change": "sinker uses $F539, rider low-byte carry, $9C31 branch"
+  },
+  {
+   "poll": 26033,
+   "rom": "$9ABE-$9BC8, $8D2A carry",
+   "change": "falling spike drip and phases"
+  },
+  {
+   "poll": 26671,
+   "rom": "$CBCB JMP $CD0E",
+   "change": "jump frame runs the air handler (A+B shot)"
+  },
+  {
+   "poll": 29484,
+   "rom": "$D466 JSR $E388 -> $C248, $D469 JMP $FF06",
+   "change": "checkpoint respawn fade-out and yield before $CA43"
+  },
+  {
+   "poll": 37725,
+   "rom": "$F88A LDY $31",
+   "change": "AreaId is the same byte as WorldId; removes IndexOutOfRange"
+  },
+  {
+   "poll": 35665,
+   "rom": "bank6 $98EE/$9ABE/$9A03",
+   "change": "prices only; RAM byte-identical through 36000"
+  }
+ ],
+ "core77688": {
+  "sha256": "a6fc217d2b30db9b0ba1679a752c4a4468bd40a92037be547d56d0b0564078e8",
+  "bytes": 340584192,
+  "deterministicRepeat": true,
+  "worldTransitions": [
+   {
+    "poll": 1,
+    "world": 0,
+    "completed": 0,
+    "mask": 0
+   },
+   {
+    "poll": 264,
+    "world": 7,
+    "completed": 0,
+    "mask": 0
+   },
+   {
+    "poll": 689,
+    "world": 9,
+    "completed": 0,
+    "mask": 0
+   },
+   {
+    "poll": 1033,
+    "world": 0,
+    "completed": 0,
+    "mask": 0
+   },
+   {
+    "poll": 16025,
+    "world": 8,
+    "completed": 0,
+    "mask": 0
+   },
+   {
+    "poll": 16070,
+    "world": 0,
+    "completed": 0,
+    "mask": 0
+   },
+   {
+    "poll": 16875,
+    "world": 1,
+    "completed": 1,
+    "mask": 1
+   },
+   {
+    "poll": 43913,
+    "world": 0,
+    "completed": 1,
+    "mask": 1
+   }
+  ],
+  "progression": [
+   {
+    "poll": 16786,
+    "world": 0,
+    "completed": 1,
+    "mask": 0
+   },
+   {
+    "poll": 16787,
+    "world": 0,
+    "completed": 1,
+    "mask": 1
+   }
+  ],
+  "stageClearCandidates": [
+   {
+    "poll": 16024,
+    "world": 0
+   }
+  ],
+  "deathStateEntries": [
+   29356,
+   38175,
+   39129,
+   40470,
+   41459,
+   42359,
+   43558,
+   47568,
+   51010,
+   54767,
+   56789,
+   60385,
+   65579,
+   69960,
+   76573
+  ],
+  "final": {
+   "world": 0,
+   "completed": 1,
+   "mask": 1,
+   "playerState": 0
+  },
+  "matchesMesen": {
+   "range": [
+    8,
+    20000
+   ],
+   "groups": "health tiles, RNG, player position/state, health items: no difference"
+  },
+  "matchesC": {
+   "range": [
+    17380,
+    35665
+   ],
+   "groups": "player, RNG, mapped objects (excluding a one-record busy snapshot at 21380); HUD $05BA differs during the 29511-29527 respawn fade"
+  },
+  "firstBlocker": {
+   "poll": 35666,
+   "what": "C busy lag missed; C NMI at frame 35665 spends 9805 cycles, port tail budget ~4100 cycles too generous",
+   "consequence": "port one frame ahead, loses all lives against Wolfduck 38175-43558, game over at 43913"
+  }
+ },
+ "mission2": "NOT COMPLETED: no boss2/count2/mask3/world2",
+ "regressions": {
+  "20261019T050329Z": {
+   "frames": 24261,
+   "sha256": "fdeaee59c45d4b946212550dacc07cfdeb993cf259dca16ef45355645a181b27",
+   "verdict": "BYTE_IDENTICAL_TO_ZERO91"
+  },
+  "20261019T212535Z": {
+   "frames": 29360,
+   "sha256": "c1821f3fdf6718e79e0ed1a3e50fd0ab262f566821b2eeabe98215600433b18d",
+   "verdict": "CHANGED_PREVIOUSLY_FAILING",
+   "rngFirstDifferenceVsMesen": {
+    "zero91": 10254,
+    "new": 18289
+   },
+   "completed": 0
+  },
+  "20261022T164819Z": {
+   "frames": 38886,
+   "sha256": "5d309d4acd7acac4680d0a7d5ebe8d185c4d6da3c9c43ab1d3da28e0a7b0b852",
+   "verdict": "CHANGED_PREVIOUSLY_FAILING",
+   "rngFirstDifferenceVsC": {
+    "zero91": 18074,
+    "new": 34494
+   },
+   "completed": {
+    "zero91": 0,
+    "new": 1,
+    "poll": 28455
+   },
+   "deathStateEntries": {
+    "zero91": 6,
+    "new": 3
+   }
+  },
+  "20261024T183247Z": {
+   "frames": 73407,
+   "sha256": "3c6ec505c37c9f812bc01677ae29e6a7ee31d1769bcfe8c1d6da1be44f5d494e",
+   "verdict": "CHANGED_BY_D2AC_FIX",
+   "firstRamDifferenceVsZero91": 43220,
+   "note": "held-hurt exit to $58=4; no original reference for this recording",
+   "completed": 0,
+   "deathStateEntries": {
+    "zero91": 23,
+    "new": 22
+   }
+  }
+ },
+ "contracts": {
+  "MissionClockOutcomes": "PASS 21",
+  "SchedulerExecution": "PASS 248",
+  "Mission1Contracts": "PASS 16/16",
+  "suite": {
+   "resultPassed": 19,
+   "strictPassed": 8,
+   "errors": 0,
+   "verdict": "FAIL",
+   "changesVsBaseline": [
+    "longroute RESULT FAIL->PASS (STRICT FAIL)"
+   ]
+  }
+ },
+ "build": {
+  "buildId": "build_8505e2a8df21",
+  "result": "Succeeded",
+  "errors": 0,
+  "warnings": 10,
+  "files": 345,
+  "bytes": 178580992,
+  "exe": "Art/Build/ZERO-92/DarkwingDuck.exe",
+  "exeSha256": "b70442f90f50cd91f7af7bf2272602645fc5d02c4d3156fb221fc27c328d2436",
+  "sourceUnchangedByBuild": true
+ },
+ "player": {
+  "smokeVisible": {
+   "success": true,
+   "framesDiffer": true,
+   "cleanExit": true,
+   "playerExitCode": 0,
+   "exceptions": [],
+   "bloomWarnings": 17
+  },
+  "replay": {
+   "editor": false,
+   "framesConsumed": 77688,
+   "gameFramesAdvanced": 77535,
+   "inputSha256": "ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6",
+   "snapshotsChecked": 53,
+   "RGBchecked": 8,
+   "boundary": "same pre-input poll number; no input offset",
+   "matchedCore": true,
+   "errors": [],
+   "final": {
+    "phase": "Mission",
+    "world": 0,
+    "x": 44,
+    "y": 884,
+    "state": 0,
+    "completed": 1,
+    "maskCompleted": 1,
+    "scoreUnits": 75,
+    "livesLeft": 112,
+    "livesRight": 112
+   }
+  }
+ },
+ "commands": [
+  "python Art/Tools/DarkwingResearch/stand/stand.py unity Art/Playthroughs/20261031T021326Z --png 7501,16024,16875,35666,37800,40565,41492,77688 --timeout 1700 --output Art/Temp/ZERO-92/core-png-full",
+  "python Art/Tools/DarkwingResearch/recomp/zero72_recomp_probe.py summary Art/Temp/ZERO-92/final-full/buffers.bin --stride 4384 --frames 77688",
+  "python Art/Tools/DarkwingResearch/build_player.py --out Art/Build/ZERO-92/DarkwingDuck.exe --evidence Art/Temp/ZERO-92/build --development",
+  "env -u PSModulePath powershell -File Art/Tools/DarkwingResearch/verify_player.ps1 -Exe Art/Build/ZERO-92/DarkwingDuck.exe -Replay Art/Temp/ZERO-92/player-full-visible-spec.json ...",
+  "python Art/Tools/DarkwingResearch/stand/stand.py scene --session Art/Playthroughs/20261031T021326Z --core Art/Temp/ZERO-92/core-png-full --route Art/Temp/ZERO-92/player-full-visible/route.json",
+  "DWD_NMI_LOG=OUT.csv Art/Temp/C-Reference/darkwing-duck.exe --headless --interpret [--watch ADDR] --frames N --region ntsc --no-overclock --input input-recomp.txt ROM"
+ ]
+}

@@ -303,6 +303,20 @@ namespace Darkwing.Core
         /// $C24B/$C251 tail after the fade-out; the streaming window is driven by the $DE91
         /// cursor exit, not a count).</summary>
         private int _reloadHold;
+        /// <summary>The map that follows a cleared mission is resident inside the player
+        /// dispatcher ($CAFC → state $11 → $D838 … $D96F JSR $A100), and its mission entry
+        /// $D990 JSR $C8B5 → $DD57 RTS-es back up that chain into $CA43. The first frame after
+        /// the $C270 entry fade therefore runs only the tail ($CA43-$CAE4): no $C9AC head and
+        /// no $CB41 state table. A new game enters through $C81D…$C835 JMP $C9AC instead, so its
+        /// first frame is a full iteration. C-reference watch on 20261031T021326Z: mission 1
+        /// frame 1547 has JSR $C92A/$CAFC, $CB55 and the first $F5AB/$F5E0 fall tick with the
+        /// first $C2F2 RNG step; mission 2 frame 17396 starts at $CA59 with the RNG step only,
+        /// and the first fall tick is frame 17397.</summary>
+        private bool _entryReturnPending;
+        public void RequestEntryReturnToTail() => _entryReturnPending = true;
+        /// <summary>The $E388 section load in progress was entered from the death resolve
+        /// ($D466), not from the $CA6E door request.</summary>
+        private bool _sectionAfterDeath;
         private bool _chrPending;
         private byte _fadeLevel;    // $0F fade level ($30 → $20 → $10 → $00)
         private byte _fadeDelta;    // $0D per-step delta ($F0 = fade in from black)
@@ -1394,6 +1408,17 @@ namespace Darkwing.Core
                     Frame++;
                     return;
                 }
+                if (_sectionAfterDeath)
+                {
+                    // $D466 JSR $E388 returns into $D469 JMP $FF06: the fade-exit frame is a
+                    // bare yield, and the resume RTS-es from $CAFC into $CA43 on the next one
+                    // (C reference: $0F=$F0 at 29528 with RNG/anim held, both tick at 29529).
+                    _sectionAfterDeath = false;
+                    _entryReturnPending = true;
+                    Ppu.Render(Framebuffer);
+                    Frame++;
+                    return;
+                }
                 // $E388 RTS-ed into $CA75: the player dispatcher ($CAFC → $CB41) already
                 // ran its pass of this frame, only the world services are left.
                 RunWorldServices();
@@ -1460,7 +1485,17 @@ namespace Darkwing.Core
             // resolve), the frame belongs to the death service $CB01 → resolve $D41B, whose
             // tail is JMP $FF06 — it never RTS-es back to $CA43, so the scroll service,
             // spawner, door check and animation engine are all skipped for that frame.
-            if ((Objects.Slots[0].StateLow & 0x80) != 0)
+            if (_entryReturnPending)
+            {
+                // The $D993 RTS (map) or the $D469 yield (checkpoint respawn) lands on $CA43: the
+                // head and $CAFC belong to the dispatcher pass that ran the loader, so only the
+                // tail below runs. The head would be inert anyway: $C9B9/$CA1F both skip Select
+                // and Start while $50 = $09 or $12.
+                _entryReturnPending = false;
+                LastMissionHeadCycles = -1;
+                MissionHeadTimingUnsupported = "CA43 return from a resident loader does not enter CAE2";
+            }
+            else if ((Objects.Slots[0].StateLow & 0x80) != 0)
             {
                 BeginMissionHeadTiming();
                 Player.Step(HeldP1, pressed);
@@ -1496,7 +1531,13 @@ namespace Darkwing.Core
                 {
                     byte id = Player.SectionReloadRequest;  // $D466 JSR $E388
                     Player.SectionReloadRequest = 0xFF;
-                    LoadSection(id);
+                    // $E38A JSR $C248: the checkpoint respawn fades out through $C276 like a door
+                    // before any descriptor is written; the first ramp lands in this frame
+                    // (C reference 20261031T021326Z: death 29483, $0F=$10 at 29484, $50 at 29500).
+                    _sectionRequested = id;
+                    _sectionFadeStage = 1;
+                    _sectionAfterDeath = true;
+                    BeginResidentFade(false);
                 }
                 Frame++;
                 return;

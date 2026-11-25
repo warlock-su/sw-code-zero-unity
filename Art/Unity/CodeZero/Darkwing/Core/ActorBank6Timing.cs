@@ -369,7 +369,202 @@ namespace Darkwing.Core
                 cycles += 4 + (landed ? 2 + 3 + 2 + 4 : 4);
                 return cycles + 4 + 2 + 3 + 6;
             }
+            if (target.Behavior == 0x1D) return Behavior1D(target, player);
+            if (target.Behavior == 0x1E) return Behavior1E(target, player);
+            if (target.Behavior == 0x20) return Behavior20(target, player);
             throw new NotSupportedException("bank6 behavior " + target.Behavior.ToString("X2") + " state " + target.StateLow.ToString("X2"));
+        }
+
+        private const int SetAnimCycles = 6 + 23;                    // JSR $FA6C
+        private const int FacingWriteCycles = 6 + 4 + 2 + 5 + 6;      // JSR $F24B / $F2A6
+        private const int FacingFromDirectionCycles = 6 + 4 + 2 + 2 + 2 + 2 + 3 + 4 + 2 + 3 + 5 + 6; // JSR $F808
+
+        /// <summary>The X a $F4FD/$F51B step leaves, for the reads that follow it in the same handler.</summary>
+        private static ushort MovedX(ObjectSystem.Slot target, bool left)
+        {
+            int fraction = left ? target.XFrac - target.XVelFrac : target.XFrac + target.XVelFrac;
+            int carry = left ? (fraction < 0 ? 1 : 0) : fraction >> 8;
+            int x = left ? target.X - target.XVelInt - carry : target.X + target.XVelInt + carry;
+            return (ushort)x;
+        }
+
+        /// <summary>Run a measurement against the slot with X already moved, then restore it.</summary>
+        private static int AtX(ObjectSystem.Slot target, ushort x, Func<int> measure)
+        {
+            ushort saved = target.X;
+            target.X = x;
+            try { return measure(); }
+            finally { target.X = saved; }
+        }
+
+        /// <summary>$98EE heavy ceiling charger: init, the $4B hang ($999D), the $4A drop ($995E)
+        /// and the walk with its $F928 aggro test, all ending in the $9948 direction timer.
+        /// The frame-9 child throw ($9977) is not priced.</summary>
+        private static int Behavior1D(ObjectSystem.Slot target, PlayerCore player)
+        {
+            int cycles = 4 + 2;
+            bool initial = (target.StateLow & 15) == 0;
+            cycles += Branch(0x98F3, 0x990F, !initial);
+            byte t480 = target.T480, t4a0 = target.T4A0;
+            if (initial) { cycles += 5 + 2 + 5 + 2 + 5 + 2 + 5 + 2 + 5 + 7; t480 = 0x41; t4a0 = 0x30; }
+            byte anim = target.AnimNumber;
+            cycles += 4 + 2 + Branch(0x9914, 0x995E, anim == 0x4A);
+            if (anim == 0x4A)
+            {
+                cycles += 4 + 2 + Branch(0x9963, 0x995D, target.Flags == 0x50);
+                if (target.Flags == 0x50) return cycles + 6;
+                cycles += 2 + Branch(0x9967, 0x995D, target.Flags == 0x10);
+                if (target.Flags == 0x10) return cycles + 6;
+                cycles += 4 + 2 + Branch(0x996E, 0x9983, target.AnimFrame != 9);
+                if (target.AnimFrame == 9)
+                {
+                    cycles += 4 + 2 + Branch(0x9975, 0x9983, target.AnimTimer != 8);
+                    if (target.AnimTimer == 8) throw new NotSupportedException("9977 heavy charger throw");
+                }
+                cycles += 4 + 2 + Branch(0x9988, 0x9948, target.AnimFrame != 0x0A);
+                if (target.AnimFrame == 0x0A)
+                {
+                    cycles += 4 + 2 + Branch(0x998F, 0x9948, target.AnimTimer != 8);
+                    if (target.AnimTimer == 8) return cycles + 2 + SetAnimCycles + 4 + 5 + 6;
+                }
+                return cycles + PatrolTimer1D(t4a0);
+            }
+            cycles += 2 + Branch(0x9918, 0x991D, anim != 0x4B);
+            if (anim == 0x4B)
+            {
+                cycles += 3 + 4 + Branch(0x99A0, 0x99B8, t480 != 0);
+                if (t480 != 0) return cycles + 7 + 6;
+                return cycles + 2 + SetAnimCycles + 4 + 5 + 2 + 5 + 2 + 5 + 6;
+            }
+            bool walk = player.AreaId != 3;
+            cycles += 3 + 2 + Branch(0x9921, 0x9939, !walk);
+            ushort x = target.X;
+            if (walk)
+            {
+                bool right = (target.T4B0 & 1) != 0;
+                cycles += 4 + 2 + Branch(0x9928, 0x9933, !right);
+                cycles += 6 + IntegrateX(target, !right) + FacingWriteCycles + (right ? 3 : 0);
+                x = MovedX(target, !right);
+            }
+            cycles += 6 + AtX(target, x, () => DistanceXBody(target, player, out _));
+            int delta = player.X - x;
+            byte distance = delta >= 0 ? (byte)delta : (byte)-(byte)delta;
+            cycles += 2 + Branch(0x993E, 0x9948, distance >= 0x30);
+            if (distance < 0x30) cycles += 6 + AtX(target, x, () => FaceApply(target, player)) + 2 + SetAnimCycles;
+            return cycles + PatrolTimer1D(t4a0);
+        }
+
+        /// <summary>$9948-$995D, entered with the $04A0 the handler reached it with.</summary>
+        private static int PatrolTimer1D(byte t4a0)
+        {
+            int cycles = 4 + Branch(0x994B, 0x995A, t4a0 != 0);
+            if (t4a0 == 0) cycles += 4 + 2 + 5 + 2 + 5;
+            return cycles + 7 + 6;
+        }
+
+        /// <summary>$9ABE falling spike: init with its $8D2A roll, the phase-1 patrol (turn every
+        /// $31 frames via $F808) and the $FAAE projectile test, and the phase-2 anim swap. The
+        /// $9B6E drip spawn is not priced.</summary>
+        private static int Behavior1E(ObjectSystem.Slot target, PlayerCore player)
+        {
+            int cycles = 4 + 2;
+            bool initial = (target.StateLow & 15) == 0;
+            cycles += Branch(0x9AC3, 0x9ADB, !initial);
+            byte low = initial ? (byte)1 : target.StateLow;
+            byte t480 = target.T480, t490 = target.T490;
+            if (initial)
+            {
+                cycles += 5 + 2 + 5 + 7 + 2 + 5 + 6 + (3 + 3 + 3 + 2 + 2 + 4 + 6) + 5;
+                t480 = 0x18; t490 = 0x1E;                                 // every $8D37 entry is non-zero
+            }
+            bool phase2 = (low & 2) != 0;
+            cycles += 4 + 2 + Branch(0x9AE0, 0x9B2B, phase2);
+            if (!phase2)
+            {
+                bool right = (target.Direction & 1) != 0;
+                cycles += 4 + 2 + Branch(0x9AE7, 0x9AEF, !right);
+                cycles += 6 + IntegrateX(target, !right) + (right ? 3 : 0);
+                ushort x = MovedX(target, !right);
+                cycles += 4 + Branch(0x9AF5, 0x9B07, t480 != 0);
+                if (t480 == 0) cycles += 2 + 5 + 4 + 2 + 5 + FacingFromDirectionCycles;
+                cycles += 7 + 4 + 2 + Branch(0x9B0F, 0x9B2A, target.Flags == 0x50);
+                if (target.Flags == 0x50) return cycles + 6;
+                cycles += 2 + Branch(0x9B13, 0x9B2A, target.Flags == 0x10);
+                if (target.Flags == 0x10) return cycles + 6;
+                cycles += 4 + Branch(0x9B18, 0x9B6E, t490 == 0);
+                if (t490 == 0) throw new NotSupportedException("9B6E spike drip spawn");
+                bool hit = false;
+                cycles += 7 + 6 + AtX(target, x, () => ActorTailTiming.ProjectileNoHit(player.Objects, target, out hit));
+                cycles += Branch(0x9B20, 0x9B2A, !hit);
+                if (!hit) return cycles + 6;
+                return cycles + 2 + SetAnimCycles + 7 + 6;
+            }
+            byte t4a0 = target.T4A0;
+            cycles += 4 + Branch(0x9B2E, 0x9B46, t4a0 != 0);
+            if (t4a0 == 0)
+            {
+                cycles += 4 + 2 + Branch(0x9B35, 0x9B2A, target.AnimFrame != 4);
+                if (target.AnimFrame != 4) return cycles + 6;
+                cycles += 4 + 2 + Branch(0x9B3C, 0x9B2A, target.AnimTimer != 8);
+                if (target.AnimTimer != 8) return cycles + 6;
+                cycles += 2 + 5 + 7;
+            }
+            cycles += 4 + 2 + Branch(0x9B4B, 0x9B53, target.AnimNumber == 0x65);
+            if (target.AnimNumber != 0x65) return cycles + 2 + SetAnimCycles + 6;
+            bool same = target.AnimFrame == target.AnimTimer;
+            cycles += 4 + 4 + Branch(0x9B59, 0x9B6D, !same);
+            if (!same) return cycles + 6;
+            return cycles + 2 + SetAnimCycles + 7 + 2 + 5 + 2 + 5 + 6;
+        }
+
+        /// <summary>$9A03 patroller: init, the state-2 hold, the state-3 slide, and the state-1
+        /// walk whose timer either turns ($9A4C) or runs the $9A88 partner count.</summary>
+        private static int Behavior20(ObjectSystem.Slot target, PlayerCore player)
+        {
+            int cycles = 4 + 2;
+            bool initial = (target.StateLow & 15) == 0;
+            cycles += Branch(0x9A08, 0x9A22, !initial);
+            int state = target.StateLow & 15;
+            byte t480 = target.T480, t490 = target.T490, t4a0 = target.T4A0;
+            if (initial) { cycles += 5 + 5 + 2 + 5 + 7 + 2 + 5 + 2 + 5; state = 1; t480 = 0x1E; t490 = 0; t4a0 = 0x10; }
+            cycles += 4 + 2 + 2 + Branch(0x9A29, 0x9A6F, state == 2);
+            if (state == 2)
+            {
+                byte next = (byte)(t4a0 - 1);
+                cycles += 7 + 4 + Branch(0x9A75, 0x9A5F, next != 0);
+                return cycles + (next != 0 ? 6 : 7 + 6);
+            }
+            bool right = (target.Direction & 1) != 0;
+            cycles += 2 + Branch(0x9A2D, 0x9A7B, state == 3);
+            if (state == 3)
+                return cycles + 4 + 2 + Branch(0x9A80, 0x9A85, !right) + 3 + IntegrateX(target, !right);
+            cycles += 4 + 2 + Branch(0x9A34, 0x9A3C, !right) + 6 + IntegrateX(target, !right) + (right ? 3 : 0);
+            cycles += 4 + Branch(0x9A42, 0x9A5C, t480 != 0);
+            if (t480 != 0) return cycles + 7 + 6;
+            cycles += 7 + 4 + Branch(0x9A4A, 0x9A60, t490 != 0);
+            if (t490 == 0) return cycles + 4 + 2 + 5 + 2 + 5 + 7 + 7 + 6;
+            int count = 0;
+            int scan = 2 + 3 + 2;
+            for (int slot = 15; slot >= 5; slot--)
+            {
+                var other = player.Objects.Slots[slot];
+                scan += 4 + Branch(0x9A91, 0x9AAA, other.Active);
+                if (other.Active)
+                {
+                    bool partner = other.Behavior == 0x1D;
+                    scan += 2 + 4 + Branch(0x9AAF, 0x9A93, !partner);
+                    if (partner)
+                    {
+                        bool sameY = (byte)target.Y == (byte)other.Y;
+                        scan += 4 + 4 + Branch(0x9AB7, 0x9A93, !sameY);
+                        if (sameY) { scan += 5 + 3; count++; }
+                    }
+                }
+                scan += 2 + 2 + Branch(0x9A96, 0x9A8E, slot != 5);
+            }
+            scan += 3 + 2 + Branch(0x9A9C, 0x9AA4, count == 1) + 2 + 5 + 6;
+            cycles += 6 + scan + 4 + Branch(0x9A66, 0x9A6C, count == 1);
+            return cycles + (count == 1 ? 3 + ClearSlotCycles : 7 + 6);
         }
 
         private static readonly byte[] ShotDirections = { 0x01, 0x02, 0x08, 0x04, 0x09, 0x05, 0x0A, 0x06 };

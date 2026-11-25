@@ -11,7 +11,10 @@ namespace Darkwing.Core
             unsupported = null;
             try
             {
-                if (State != 0x0B) throw new NotSupportedException("D626 state outside 0B slice");
+                // $CB5F/$CB75 send both $0B and $10 to $D626. The handler reads $50 only at
+                // $D6B6 (extra $3A probe) and $D725 (fast landing), both past $D669 on a falling
+                // pass, and in the $F739 side scan, which TimingRejectedHorizontalPair already keys on State.
+                if (State != 0x0B && State != 0x10) throw new NotSupportedException("D626 state outside 0B/10 slice");
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
                 if ((Flags & 0x20) != 0) throw new NotSupportedException("EB52 pre-hook flag");
                 // $D642 tests only $14&$08; a fresh B belongs to $D79E below, so it is not refused here.
@@ -37,6 +40,7 @@ namespace Darkwing.Core
                 int nextY = rowY << 8 | lowY;
                 int velocity = (((byte)YVelInt << 8 | YVelFrac) - GravityFrac) & 65535;
                 bool afterRising = (velocity & 0x8000) == 0;
+                if (State == 0x10 && !afterRising) throw new NotSupportedException("D6B6/D725 state-10 falling slice");
                 int gravity = 4 + 2 + 3 + 5 + 4 + 2 + 5 + ScrollBranch(0xF5EB, 0xF5FB, afterRising);
                 if (!afterRising)
                 {
