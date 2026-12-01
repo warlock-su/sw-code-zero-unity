@@ -23,6 +23,7 @@ namespace Darkwing.Core
     {
         private const int BlockLen = 38;                 // $C92A: LDY #$25 → $05C2…$05E7
         private readonly byte[] _pauseBlock = new byte[BlockLen];
+        private byte[] _arenaHudParts => Player.BonusHudParts;
         private readonly byte[] _pauseSaved = new byte[36];      // $0360…$0383, six stride-6 arrays
         private readonly byte[] _pauseSavedTail = new byte[10];  // $0384…$038D ← $04D6…$04DF
         private readonly byte[] _pausePalSaved = new byte[16];   // $038F…$039E ← $0310…$031F
@@ -52,7 +53,24 @@ namespace Darkwing.Core
             if (_pauseBlockInit || Bank7 == null) return;
             for (int i = 0; i < BlockLen; i++) _pauseBlock[i] = Bank7[0x0936 + i];   // $C936…$C95B (Bank7 = $C000–$FFFF)
             Oam?.MapRamPartBlock(0x05C2, _pauseBlock);
+            Oam?.MapRamPartBlock(0x05E8, _arenaHudParts);
             _pauseBlockInit = true;
+        }
+
+        private void InstallArenaHud()
+        {
+            System.Array.Copy(Bank7, 0x091C, _arenaHudParts, 0, _arenaHudParts.Length);
+            var hud = Objects.Slots[5];
+            hud.Active = true;
+            hud.StateLow = hud.Flags = 0x80;
+            EnemyBehaviors.SetAnim(hud, 0x3E);
+            hud.Behavior = 0x5E;
+            hud.BehaviorParam = 0;
+            hud.X = (ushort)((hud.X & 0xFF00) | 0x88);
+            hud.Y = (ushort)((hud.Y & 0xFF00) | 0x20);
+            var slot1 = Objects.Slots[1];
+            slot1.X = (ushort)((Player.X & 0xFF00) | (byte)slot1.X);
+            slot1.Y = (ushort)((Player.Y & 0xFF00) | (byte)slot1.Y);
         }
 
         /// <summary>$904E: the weapon name is seven tile immediates inside four branch bodies,

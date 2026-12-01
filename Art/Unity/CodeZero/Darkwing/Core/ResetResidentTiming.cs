@@ -75,6 +75,17 @@ namespace Darkwing.Core
             throw new NotSupportedException("Reset resident has no priced body for stage " + stage);
         }
 
+        /// <summary>The first section-door fade yield: the reached $CAE2…$CA6E prefix, then
+        /// $CA6E/$CA72 → $E388/$E38A → $C248/$C276 and the first $C285 ramp through $C2A7/$FF19.
+        /// $C24B/$C24E and $C251 belong to the fade-exit frame, not to this entry.</summary>
+        public static BodyWork MeasureSectionFadeEntry(int caE2ToCa6E, byte[] palette)
+        {
+            if (caE2ToCa6E < 0) throw new NotSupportedException("Section fade entry prefix is unpriced");
+            int entry = 3 + 2 + 6 + 3 + 6 + 6 + 20;
+            return new BodyWork(caE2ToCa6E + entry + Fade(palette, 0x10) + 3 + 3 + 6 + 49,
+                true, -1, 0xCA6E, 0, 0xB4);
+        }
+
         /// <summary>$DD5D-$DE86: descriptors, palettes, CHR, render-off and the $C235 clear up to
         /// the $E698 stream loop head. The loop is inline in $DE24 and has no $FF06 of its own, so
         /// the honest endpoint is a stop at $DE86 rather than a fabricated Waiting.</summary>
@@ -105,10 +116,40 @@ namespace Darkwing.Core
 
         public static BodyWork MeasureLoaderSpawn(byte world)
         {
-            if(world!=7&&world!=9)throw new NotSupportedException("Clocked loader spawn requires world7/9");
-            // DDCE..DDDE, FA78, DDE1..DDEC, DE09..DE13; then C158 and the DE03 yield.
-            int head=2+3+3+2+4+2+5+6+20+2+5+3+2+2+3+3+2+2+2+2+3;
+            // $DDCE through $DDE8, including $FA78, precedes all three spawn paths.
+            int head=2+3+3+2+4+2+5+6+20+2+5+3+2;
+            if (world < 7)
+                head += 3+2+5+2+5+6+20+2+3; // $DDEF and $F5FC
+            else
+            {
+                head += 2+3+3+2;              // $DDEA through $DE0B
+                if (world == 8) head += 3+2+4;
+                else head += 2+2+(world == 10 ? 3+2+4 : 2+3);
+            }
             return new BodyWork(head+6+20+6+49,true,-1,0xDDCE,0,LoaderYieldStack,renderOnAtCycles:head+6+14);
+        }
+
+        // $E3F0..$E451 reseed the player, restore the HUD and turn rendering back on.
+        internal static int SectionSpawn(byte continues, byte weapon)
+        {
+            const int hudSlot=2+2+5+5+2+6+23+2+5+5+2+5+2+5+4*4+6; // $C887
+            int cycles=2+6+20+2+4+2+4+2+6+20+2+3+3;
+            if (continues==0) cycles+=3;
+            else
+            {
+                cycles+=2+6+PlayerCore.MeasureCardHudSeedCycles(weapon)+3+2+(weapon==0 ? 3 : 2);
+                if (weapon!=0) cycles+=4*(weapon-1)+2+3+2+4+(weapon<3 ? 3 : 0)+2+4+3;
+            }
+            if (continues==0 || weapon==0) cycles+=6+hudSlot+2+4+4;
+            return cycles+2+3+3+6+20+6+49;
+        }
+
+        // Even section IDs 4..14 enter the bank-4 $9800 walk via $E495 / $C25F.
+        internal static int ArenaFadeStart(byte checkpoint,byte[] palette,int walkCycles)
+        {
+            int checks=3+4*(checkpoint/2-1)+2+3+2+3
+                +3+4*(checkpoint/2-2)+2+3+3;
+            return checks+2+6+55+6+walkCycles+3+3+23+Fade(palette,0x30)+3+3+6+49;
         }
 
         public static BodyWork MeasureLoaderFadeStart(byte[] palette,int walkCycles)
@@ -121,6 +162,14 @@ namespace Darkwing.Core
         public static BodyWork MeasureLoaderFadeResume(byte frame,byte level,byte[] palette,byte world=7)
         {
             if(world!=7&&world!=9)throw new NotSupportedException("Clocked loader fade requires world7/9");
+            return MeasureFadeInResume(frame, level, palette, world==7, 0xC666);
+        }
+
+        internal static BodyWork MeasureArenaFadeResume(byte frame,byte level,byte[] palette)
+            => MeasureFadeInResume(frame,level,palette,false,0xCA75);
+
+        private static BodyWork MeasureFadeInResume(byte frame,byte level,byte[] palette,bool introYield,ushort returnPc)
+        {
             bool ramp=(frame&3)==0;
             int cycles=4+2+2+Branch(0xC2AE,0xC2A6,!ramp);
             if(!ramp)return new BodyWork(cycles+3+6+49,true,-1,0xC2AA,0,0xB8);
@@ -131,8 +180,8 @@ namespace Darkwing.Core
             // C2BF returns to the actual caller. World7 enters C601's FEFF;
             // world9 reaches C666, before the still unpriced first story panel.
             if(!again)
-                return world==7 ? new BodyWork(cycles+6+2+6+6+49,true,-1,0xC2AA,0,0xB9)
-                    : new BodyWork(cycles+6,false,-1,0xC2AA,0,0xBF,0xC666);
+                return introYield ? new BodyWork(cycles+6+2+6+6+49,true,-1,0xC2AA,0,0xB9)
+                    : new BodyWork(cycles+6,false,-1,0xC2AA,0,0xBF,returnPc);
             return new BodyWork(cycles+Fade(palette,level)+3+3+6+49,true,-1,0xC2AA,0,0xB8);
         }
 
@@ -199,6 +248,156 @@ namespace Darkwing.Core
         // F89A: save bank, bracket, C21E wipe(cursor4), switch bank5, JSR8000;
         // F8AA..FF19 clears the bracket and commits the one-frame yield.
         private static int TextWalkWithoutOam => 3+3+5+6+Wipe(4)+2+6+55+6+2+3+6+49;
+
+        internal static int MapFlightStep(int stage, int turn, ObjectSystem.Slot flight, byte pressed, byte timer6, byte timer7)
+        {
+            // $F8B1 restores the bank on return from the preceding walk. $A24D and
+            // $A2AD then park the caret. Only the reached movement branches carry a page.
+            int cycles = 62 + 2 + 4 + 4;
+            var motion = ActorMotion.From(flight);
+            if (stage == 7)
+            {
+                cycles += 2 + 6 + ActorMotionTiming.IntegrateX(ref motion, (byte)flight.XVelInt, flight.XVelFrac, true) + 5 + 3 + 2;
+                if (turn + 1 < 64) return cycles + 3;
+                // $A262-$A2A6 changes the animation, seeds the coordinates, velocities and two delays.
+                return cycles + 2 + (2+3+4+6+23) + (2+5+2+5) + (2+4*5) + (3+4*(4+4)) + (2+4+4);
+            }
+            cycles += 3 + (pressed != 0 ? 3 : 2);
+            if (pressed != 0) return cycles;
+            cycles += 2 + 6 + ActorMotionTiming.IntegrateX(ref motion, (byte)flight.XVelInt, flight.XVelFrac, false);
+            int y = ((flight.Y & 255) + (byte)flight.YVelInt + ((flight.YFrac + flight.YVelFrac) >> 8)) & 255;
+            cycles += 6 + 4+2+4+5+4+4+5+2 + (y < 0xF0 ? 3 : 2+2+5+4+2+5) + 6;
+            if (timer6 != 0) return cycles + 4+2+6+3;
+            return cycles + 4+3+4 + (timer7 != 0 ? 2+6+3 : 3);
+        }
+
+        internal static int MapFlightWalk(int cycles, int oam) => cycles + 2+3+6 + TextWalkWithoutOam + oam;
+
+        // $A300 is a different coroutine from $AA00. A glyph, the page-confirmation
+        // walk and the box-clear yield each resume at a different instruction.
+        internal static int MapTextStep(TextEngine text, byte[] bank, int frame, byte pressed, int breaks, bool soundAccepted)
+        {
+            int pointer = bank[0x2BAA + text.StreamId] | bank[0x2BBD + text.StreamId] << 8;
+            int index = text.ByteIndex, line = text.Line, cycles;
+            const int waitWalk = 2+4+4+2+3+6; // $A402 up to the call to $F89A
+            if (text.WaitingForInput)
+            {
+                int marker = 3*(2+4)+2+3+2+((frame&0x10)==0 ? 3 : 2+2)+4+2+4+3+6;
+                cycles = 62+6+marker+3+2;
+                if ((pressed&0xC3)==0) return cycles+3+waitWalk+TextWalkWithoutOam;
+                cycles += 2+6; // $A41A RTS to the page-clear call or the stream's caller
+                return bank[pointer-0x8000+index-1]==0xFF ? cycles : cycles+6+MapBoxClear();
+            }
+            if (text.Yielding)
+            {
+                cycles = index == 0 ? 3+4+3+4+3+2+3 : 3;
+                cycles += 2*(2+3); // $A313 resets the line, $A317 resets the column
+            }
+            else
+            {
+                cycles = 62+4+3+4+3+5+3+2;
+                cycles += (frame&3)!=0 ? 3 : 2+2+6+SoundEnqueue(soundAccepted)-3;
+                cycles += 3;
+            }
+            while (true)
+            {
+                cycles += 3+4+4+4+2+3+4+2+4+3+5+5 + (((pointer&255)+index)>255 ? 1 : 0) + 2;
+                byte tile=bank[pointer-0x8000+index++];
+                if (tile==0xFF) return cycles+3+3+waitWalk+TextWalkWithoutOam;
+                cycles += 2+2; // $A339 not taken, CMP #$FE
+                if (tile!=0xFE)
+                {
+                    cycles += 2+4+2+4+3+3+3+3+3+2+3+6; // $A33D through JSR $A392
+                    int caret = 3+2+2+3+2 + (breaks==7 ? 3+10 : 2+2+(breaks==8 ? 3+10 : 2)) + 6;
+                    return cycles+caret+6+TextWalkWithoutOam;
+                }
+                cycles += 3+3+2+2+5+5+3+2; // six cleared missions: INC $5E at $A375
+                breaks++;
+                if (++line==3) return cycles+2+6+waitWalk+TextWalkWithoutOam;
+                cycles += 3+2+3;
+            }
+        }
+
+        private static int MapBoxClear()
+        {
+            // $A3AC prepares the marker and three 19-byte runs before JMP $FF06.
+            return 4*(2+4)+(2+4+4)+4*(2+4)+(2+3*4)+2+2 + 19*(3*5+2+2+3)-1 + 2+4+3+3+49;
+        }
+
+        internal static int MapConfirmationText(int returned) => returned+3+2+2+2+3+6+6+MapBoxClear();
+
+        internal static int MapOpenText(int prefix) => prefix + 6+6+MapBoxClear();
+        internal static int MapEntryWalk(int oam) => 4+3+55 + 6+TextWalkWithoutOam+oam;
+
+        // $A1E7 calls the chooser. Subsequent iterations return from the bubble's
+        // sprite walk ($A4F8) or the directional yield ($A488/$A4A5).
+        internal static int FinalMapChoice(bool entering, bool walked, bool directionalYield, byte pressed, int stream, bool soundAccepted)
+        {
+            int cycles = (entering ? 6 : walked ? 62+2+4+4+3 : directionalYield ? 3 : 0) + 3+3+2;
+            if (pressed==0x80)
+                return cycles+3+3+2+(stream==7 ? 2+6+49 : 3+6);
+            int direction=pressed&15;
+            cycles+=2+3+2+2;
+            if (direction==1 || direction==2)
+                return cycles+(direction==1 ? 3 : 2+2+3) + 2+6+SoundEnqueue(soundAccepted)-3+3+2+3+6+49;
+            // $A45C indirect jump, two $FA6C calls, $A4BC and $A4DC select world 6.
+            return cycles+2+2+2 + 3+2+2+4+3+4+3+5 + 2*(2+2+6+23)
+                + 3+2+3+3+2+3+2+3+3 + 2+3+6+TextWalkWithoutOam;
+        }
+
+        internal static int EndingPanelDelay(int remaining, byte[] palette)
+        {
+            if (remaining>1) return 2+Branch(0xFF03,0xFEFF,true)+6+49;
+            // $D8A2 clears the actors, wipes OAM and resets the four scroll bytes
+            // before selecting world $0B and entering the first $DD57 fade.
+            return 2+2+6 + 2+3+6+Wipe(4)+2+4*3 + FirstLoader(palette);
+        }
+
+        internal static int ClearScoreDelay(int remaining, byte[] palette)
+        {
+            if (remaining>1) return 2+Branch(0xFF03,0xFEFF,true)+6+49;
+            // $9B85 returns to $D936 and starts the first fade in this pass.
+            return 2+2+6+6+6+20+Fade(palette,0x10)+3+3+6+49;
+        }
+
+        internal static int EndingOpenText(bool second)
+        {
+            // Both $AAEC and $AB2C choose the filler. For stream 9 the first
+            // taken BNE crosses into page $AB, while the second stays there.
+            int gates = 2*(3+2+2+2+2+2+(second ? 2+2+3 : 3+2)) + (second ? 1 : 0);
+            return 62+6+6 + 18+gates+54+29*22-1+12+49;
+        }
+
+        internal static int EndingSkipText(bool second, byte[] palette)
+        {
+            // $AA03 initializes the stream after its first clear. Start returns
+            // via $AA2B and the scene's own RTS to $D86F or $D89D.
+            int first = 3+4+3+4+3+2+3 + 2*(2+3) + 3+2+2+2+2+3+2+2+6+6;
+            return first + (second ? 2+6+6+49 : 6+6+20+Fade(palette,0x10)+3+3+6+49);
+        }
+
+        internal static int FinalMapAccept(int returned, bool firstSound, bool flightSound)
+        {
+            int hideOtherBubbles = 3+6*(2+2)+2+3+2+4+4+6; // $A571 with world 6
+            int seed = 2+2+6+23 + 4*(2+5) + 2+3*5+2+5; // $A216-$A23E
+            return returned + 3+2+3 + 2+6+SoundEnqueue(firstSound)-3 + 6+hideOtherBubbles
+                + seed + 2+6+SoundEnqueue(flightSound)-3;
+        }
+
+        internal static int MapFlightExit(int cycles, bool firstSound, bool secondSound)
+        {
+            // $A2D7 returns to $D972, clears the 32 spawn-mask bytes and yields at $D983.
+            return cycles + 2+6+SoundEnqueue(firstSound)+6 + 2+6+SoundEnqueue(secondSound)-3
+                + 2+2+3 + 32*(5+2+3)-1 + 6+49;
+        }
+
+        internal static int MapMissionFadeEntry(int world, byte[] palette)
+        {
+            // $D986-$D990, then $C8B5: bank 4 $8000 copies ten world-indexed pointers.
+            int pointers = 3 + 10*(4+3) + (0xFA+world>255 ? 1 : 0) + 6;
+            int entry = 6+ClearSlots()+2+3+6+Wipe(4)+6 + 2+6+55+6+pointers;
+            return entry + 6+6+6 + 20+Fade(palette,0x10)+3+3+6+49;
+        }
 
         public static BodyWork IncludeOam(in BodyWork work, int walkCycles)
         {
@@ -289,9 +488,50 @@ namespace Darkwing.Core
             return new BodyWork(cycles+6+49,true,-1,0xFF02,0,(ushort)(remaining>61 ? 0xB7 : 0xB9));
         }
 
+        /// <summary>$E38D-$DE86 for a same-world mission section. The caller supplies the reached
+        /// $E38D cycle after the resumed $C251 scheduler/$FECF/$C162 continuation.
+        /// The $DE24 loop remains inline and is streamed separately by the physical clock.</summary>
+        public static BodyWork MeasureSectionStaging(SectionTable sections, int sectionId, byte worldId, bool audioSlotFree)
+        {
+            if (sections == null) throw new ArgumentNullException(nameof(sections));
+            if ((uint)sectionId >= SectionTable.Count) throw new ArgumentOutOfRangeException(nameof(sectionId));
+            int cycles = 3;                                                  // $E38D LDX $10
+            cycles += 4 + (0xE7 + sectionId > 255 ? 1 : 0) + 3;              // $E5E7,X → $36
+            cycles += 4 + 3 + 3;                                             // $22/$23
+            cycles += 4 + 3 + 4;                                             // $FB/$0520
+            cycles += 4 + (0xEB + sectionId > 255 ? 1 : 0) + 3 + 4;          // $E4EB,X → $FD/$0500
+            cycles += 4 + 3 + 4 + 3;                                         // $1A/$1B
+            cycles += 4 + 3;                                                 // $3D
+            cycles += 4 + 3 + 6 + SoundEnqueue(audioSlotFree);                // $D9/$F84E
+            cycles += 2 + 3 * 4;                                             // $3E/$3F/$EE/$ED
+            cycles += 2 + 4 + 2 + 4;                                         // $0510/$04F0
+            cycles += 4 + 3 + 6 + BackgroundPalette(sections.BgPaletteIndex(sectionId));
+            cycles += 3 + 4 + 6 + SpritePalette(sections.SpritePaletteIndex(sectionId), worldId);
+            cycles += 2 + 3 + 6 + 6;                                         // $5B, $E3EA/$DE24 JSR $C14E
+            int renderOff = cycles + 14;                                     // $C154 mask store
+            cycles += 20 + 6 + ClearSlots();                                 // $C14E/$DE27/$C235
+            cycles += 121;                                                   // $DE2A-$DE84, $23 == 0
+            if (sections.StartCell(sectionId) != 0) cycles += 12;             // $DE7E-$DE84
+            return new BodyWork(cycles, false, -1, 0xE38D, 0, 0xBB, 0xDE86, renderOffAtCycles: renderOff);
+        }
+
+        // $DE93 through the call to $8040, with the normal $FF55 bank switch already returned.
+        internal const int SectionAnchorEntryCycles = 3 + 2 + 2 + 2 + 6
+            + (3 + 3 + 5 + 4 + 2 + 4 + 2 + 4 + 2 + 4 + 2 + 4 + 2 + 3 + 3 + 2 + 6) + 6;
+
+        /// <summary>Mission $DE93-$DEA4, $E3ED JSR $FF06. $8040 and $8090 are measured
+        /// from their live lists/cursors by ObjectSystem; $FF55 takes its no-deferred-audio path.</summary>
+        public static BodyWork MeasureSectionCompletion(int anchorCycles, int spawnCycles)
+        {
+            if (anchorCycles < 0 || spawnCycles < 0)
+                throw new NotSupportedException("Section $8040/$8090 placement price");
+            int cycles = SectionAnchorEntryCycles + anchorCycles + 6 + spawnCycles + 6;
+            return new BodyWork(cycles + 6 + 49, true, -1, 0xDE93, 0, LoaderYieldStack);
+        }
+
         /// <summary>$DE93 LDA $31 / CMP #$7 / BCS $DEA5, then $DEA5 LDA $66 / BMI $DE99
-        /// (not taken) / RTS, followed by the $DDCB JSR $FF06. Mission worlds ($31 &lt; 7)
-        /// branch into the unpriced $DE99 placement anchor instead.</summary>
+        /// (not taken) / RTS, followed by the $DDCB JSR $FF06. Mission worlds use
+        /// <see cref="MeasureSectionCompletion"/> for their priced $DE99 placement path.</summary>
         public static BodyWork MeasureLoaderCompletion(byte worldId)
         {
             if (worldId < 7)
@@ -302,7 +542,7 @@ namespace Darkwing.Core
 
         /// <summary>$F84E at a ring slot: 45 cycles when the slot is empty, 30 when the
         /// enqueue is dropped. $D9 is still overwritten on both paths.</summary>
-        private static int SoundEnqueue(bool accepted)
+        internal static int SoundEnqueue(bool accepted)
         {
             int cycles = 3 + 3 + 3 + 3 + 4 + 2;          // STA $D9 .. CMP #$88
             if (!accepted) return cycles + 3 + 3 + 6;    // BNE $F866/LDX $00/RTS
@@ -331,6 +571,15 @@ namespace Darkwing.Core
             if (world == 0x09) return cycles + 28;
             if (world == 0x0B) return cycles + 32;
             return cycles + 21;
+        }
+
+        /// <summary>$D838 branches to the panel fade at $D841 after the final victory or calls the loader at $D8DC.</summary>
+        internal static BodyWork MeasureVictoryFadeEntry(int missionHead, byte[] palette, bool finalMission)
+        {
+            int dispatch = missionHead + 6 + PlayerCore.StateDispatchCycles();
+            int clear = finalMission ? 3 + 2 + 3 : 3 + 2 + 2 + 3 + 3 + 3 + 2 + 3 + 2 + 3;
+            int fade = (finalMission ? 12 : 18) + 20 + Fade(palette, 0x10) + 3 + 3 + 6 + 49;
+            return new BodyWork(dispatch + clear + fade, true, -1, 0xD838, 0, 0xB6);
         }
 
         /// <summary>$C5F7 JSR $C95C, LDA #7/STA $31, JSR $DD57 -> $C248 -> $C276 and the
@@ -393,14 +642,56 @@ namespace Darkwing.Core
             return cycles + 3;
         }
 
+        private static int FillNametableCycles()
+        {
+            int fill = 3 + 3 + 3 + 4 + 3 + 2 + 4 + 3 + 4 + 2 + 4 + 2 + 2 + 3 + 2 + 3;
+            fill += 4 * (256 * (4 + 2 + 3) - 1) + 4 * (2 + 3) - 1;
+            return fill + 3 + 3 + 2 + 2 + 2 + 4 + 2 + 4 + 2 + 64 * (4 + 2 + 4) - 2 + 3 + 6;
+        }
+
+        // $D93C through entry into the bank-2 map writer at $D969.
+        internal static int ClearMapPrelude(bool stopSoundAccepted, bool mapSoundAccepted)
+        {
+            int blank = 6 + 20 + 2 + 6 + SoundEnqueue(stopSoundAccepted);
+            int clear = 2 + 2 + 2 + 6 + FillNametableCycles() + 6 + ClearScroll();
+            int hide = 2 + 3 + 2 + 3 + 6 + Wipe(4);
+            return blank + clear + hide + 5 + 2 + 6 + SoundEnqueue(mapSoundAccepted) + 2 + 6 + 55 + 2 + 6;
+        }
+
+        // $C976 resumes, clears the first nametable and returns to $D844/$D872.
+        // Both scenes then wipe from $97=4 and call the bank-2 task after a second fill.
+        internal static int EndingPanelPrelude()
+        {
+            int clear = 6 + 20 + 3*2 + 6 + FillNametableCycles() + 6 + ClearScroll() + 6;
+            int scene = 2 + 3 + 6 + Wipe(4) + 2 + 4*3 + 3*2 + 6 + FillNametableCycles();
+            return clear + scene + 2 + 3 + 2 + 6 + 55 + 2 + 6;
+        }
+
+        // From the bank-2 writer's RTS to the $F90C yield on the final map
+        // ($8E00/$A100) and the two ending panels ($A900/$9E00).
+        internal static int SceneAfterDraw(int task)
+        {
+            const int palette = 2 + 16*(4+5+5+4+5+5+2+3)-1;
+            const int chr = 2+3+2+3+3;
+            const int render = 6 + 3+3+6+20+6+49;
+            const int anim = 2+2+6+23;
+            if (task == 2)
+            {
+                int sprites = 2+6+20 + 3*(2+4+4)+2+4 + 2+4*4 + anim+2+4+6;
+                int bubble = 2+3+2+2+3+2+3 + 2+6+23 + 2*(2+5)+2+4+4
+                    +2+4+4+3+3+4+4+3;
+                return 6+palette+chr+sprites+6+bubble+render;
+            }
+            int slots = task==5 ? anim+2*(2+4+4)+2*(2+4) : 2*anim+2*(2+4*4)+4*(2+4);
+            return 6+palette+slots+chr+render;
+        }
+
         private static int Copyright(byte[] bank2)
         {
             int wipe = 3 + 2 + 2 + 2 + 4 + 2;
             for (int cursor = 4; cursor <= 252; cursor += 4) wipe += 5 + 4 * 2 + Branch(0xC232, 0xC22B, cursor != 252);
             wipe += 6;
-            int fill = 3 + 3 + 3 + 4 + 3 + 2 + 4 + 3 + 4 + 2 + 4 + 2 + 2 + 3 + 2 + 3;
-            fill += 4 * (256 * (4 + 2 + 3) - 1) + 4 * (2 + 3) - 1;
-            fill += 3 + 3 + 2 + 2 + 2 + 4 + 2 + 4 + 2 + 64 * (4 + 2 + 4) - 2 + 3 + 6;
+            int fill = FillNametableCycles();
             int render = 5 + 2 + 3 + 4 + 6;
             int clear = 2 + 3 + 2 + 3 + 2 + 2 + 2 + 2 * (256 * (6 + 2 + 3) - 1) + 5 + 2 + 3 + 5 + 2 + 2 + 6;
             int bank = 3 + 3 + 5 + 5 * 4 + 4 * 2 + 2 + 3 + 3 + 2 + 6;
@@ -410,14 +701,16 @@ namespace Darkwing.Core
             return cycles + 6 + palette + 6 + render;
         }
 
-        private static int CopyrightTask(byte[] bank2)
+        private static int CopyrightTask(byte[] bank2) => VisitBank2Task(bank2, 0, null);
+
+        internal static int VisitBank2Task(byte[] bank2, int task, Action<int, ushort, byte> write)
         {
             if (bank2 == null || bank2.Length != 0x4000) throw new ArgumentException("Bank2 required");
-            int pointer = bank2[0x3D] | bank2[0x43] << 8, index = 0;
+            int pointer = bank2[0x3D + task] | bank2[0x43 + task] << 8, index = 0;
             int cycles = 4 + 3 + 4 + 3 + 2 + 4;
             byte Read()
             {
-                if (pointer + index < 0x8000 || pointer + index >= 0xC000) throw new NotSupportedException("Copyright task outside bank2");
+                if (pointer + index < 0x8000 || pointer + index >= 0xC000) throw new NotSupportedException("VRAM task outside bank 2");
                 cycles += 5 + ((pointer & 255) + index > 255 ? 1 : 0);
                 return bank2[pointer + index - 0x8000];
             }
@@ -433,19 +726,19 @@ namespace Darkwing.Core
                 byte value = Read();
                 cycles += 2 + Branch(0x8013, 0x8036, value == 255);
                 if (value == 255) return cycles + 6;
-                cycles += 4 + 6; Advance();
-                Read(); cycles += 4 + 6; Advance();
-                byte count = Read();
-                if (count == 0) throw new NotSupportedException("Copyright task zero count");
+                cycles += 4; write?.Invoke(cycles, 0x2006, value); cycles += 6; Advance();
+                value = Read(); cycles += 4; write?.Invoke(cycles, 0x2006, value); cycles += 6; Advance();
+                int count = Read();
+                if (count == 0) count = 256;
                 cycles += 2 + 6; Advance();
                 for (int item = 0; item < count; item++)
                 {
-                    Read(); cycles += 4 + 6; Advance();
+                    value = Read(); cycles += 4; write?.Invoke(cycles, 0x2007, value); cycles += 6; Advance();
                     cycles += 2 + Branch(0x8032, 0x8029, item + 1 != count);
                 }
                 cycles += Branch(0x8034, 0x800F, true);
             }
-            throw new NotSupportedException("Copyright task terminator absent");
+            throw new NotSupportedException("Bank-2 VRAM task terminator absent");
         }
     }
 }

@@ -190,7 +190,6 @@ namespace Darkwing.Core
         public IEnumerable<StagingTimingStep> StagingPassInstructions(byte cursor, byte gridIndex, sbyte step,
             byte boundary, bool last, Func<bool> deferred)
         {
-            if (_world.Id == 6) throw new NotSupportedException("Loader world6 checkpoint tile bank");
             yield return S(0xDE86,2); yield return S(0xDE88,3); yield return S(0xDE8A,6);
             foreach (var op in StagingBandHead) yield return op;
             yield return S(0xE705,6);
@@ -204,7 +203,7 @@ namespace Darkwing.Core
             if (!room) yield return S(0xEA3A,6);
             else
             {
-                if (!TryGetRoom((gridIndex % _world.RowWidth)*32,gridIndex / _world.RowWidth,out _,out byte[] meta,out _))
+                if (!TryGetRoom(gridIndex,out _,out byte[] meta,out _))
                     throw new NotSupportedException("Loader macro room unavailable");
                 yield return S(0xEA3B,6);
                 foreach (var op in StagingMacroBankHead)
@@ -213,7 +212,13 @@ namespace Darkwing.Core
                 yield return S(0xEAE1,6);
                 foreach (var op in StagingSwitch(deferred)) yield return op;
                 foreach (var op in StagingMacroPointer) yield return op;
-                yield return S(0xEA3E,3); yield return S(0xEA40,2); yield return S(0xEA42,3);
+                yield return S(0xEA3E,3); yield return S(0xEA40,2); yield return S(0xEA42,_world.Id == 6 ? 2 : 3);
+                if (_world.Id == 6)
+                {
+                    yield return S(0xEA44,3); yield return S(0xEA46,2);
+                    yield return S(0xEA48,FinalArenaTiles ? 2 : 3);
+                    if (FinalArenaTiles) { yield return S(0xEA4A,2); yield return S(0xEA4C,3); }
+                }
                 foreach (var op in StagingMacroSetup) yield return op;
                 foreach (var op in StagingSwitch(deferred)) yield return op;
                 foreach (var op in StagingMacroInit) yield return op;

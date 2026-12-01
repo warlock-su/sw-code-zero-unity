@@ -1,0 +1,92 @@
+{
+  "issue": "GAMES-123",
+  "mapAudioAndCardClock": {
+    "issue": "GAMES-34",
+    "sourceBase": "476336e5b88b873a01cba8cc11b80c22c30c7e5e plus working tree",
+    "evidence": "Art/Temp/GAMES-34/map-audio",
+    "controllerInput": "Art/Playthroughs/TAS-4739M-Mesen-seven/input.bin",
+    "map": {"polls":[10650,12075],"exactPreInputAudioStates":1426,"soundDiffSha256":"c250e6077edc8816a914162243cc701607c2cdf0691260fcad3e2f7f7af483f3","originalCalls":{"11753":[],"11849":["F1","23"]}},
+    "card": {"polls":[11933,12071],"exactBodyPublicationAndAudio":139,"cardDiffSha256":"aac9bc076ad9570cc1974b2eb00ca84eed261d12bbc04e49e5d6492424c8bf74","sourceTrace":"wolf-clock/card-original.csv"},
+    "clock": {"nativeTraceSha256":"8a438d70b0a37ed076e46e918610fe8b7fc3808153411a75a99cba9f715e165e","interruptedPc":"FF11","deferredRead":13123,"resumedRead":13124,"commitCycle":390812903,"firstDifferentRead":26292,"firstDifferentHeroPosition":26293,"compare":"GAMES-123/adapt/state.csv is pre-input. Compare native read at n with readPrevious at n+1."},
+    "megavolt": {"polls":[26190,26400],"exactComparableZoneCalls":209,"zoneCallCycles":60,"originalRange":"CA79 to CA7C","originalTraceSha256":"d55a2c9d65399fb091c97ded465d32142a843378c5f02a490807db87bd4ac506","remainingUnsupportedPrefix":"bank6 script"},
+    "mainRoute": {"frames":77688,"rawBufferSha256":"f96917839dd11e423f58dcb402bfa6ba84ee0600a215ba342b6f7ffc2995f450","comparison":"C# core; identical to prior route across all pre-input buffers"},
+    "verificationScope":"Cold C# core. Windows Player and Editor results in wolfClock are for the preceding revision."
+  },
+  "wolfClock": {
+    "issue": "GAMES-34",
+    "sourceBase": "476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "evidence": "Art/Temp/GAMES-34/wolf-clock",
+    "reproduce": "Art/Tools/DarkwingResearch/README.xhtml#wolf-clock-cycles",
+    "originalInput": "Art/Playthroughs/TAS-4739M-Mesen-seven/input.bin",
+    "originalInputSha256": "137813809fb97f678b63ff2497408e3ab7c4c2829295da6aa8625183e9d1cbc2",
+    "originalTraceSha256": {"early-original.csv":"fdeafd74f69bb38841a8702725024f69f577a0ecd417bf98529c8cf09e429cd1","card-original.csv":"e8042428a8fdc150e19edc1abd8c1efeb914d27fdef755fd91fe6ee8a7236c79"},
+    "nativeTraceSha256": "a1975578e5c86ec9a10243b85da262ad0d882b904c28d9b9c2b59c4f25de7367",
+    "newlyTimedPolls": {"groundDamageAndProtectedFloor":[12476,12493,12535,12576,12593,12620,12626,12633],"smallGasPickup":[12645],"airShotAndPose":[12951,12967,12968],"leftProbeClass2":[13031,13032,13033,13034,13040,13041,13042,13043,13044,13045,13046,13047]},
+    "ordinary": {"range":[12470,13121],"exactPlayerPrefixAndTail":646,"exactPublicationAndAudio":652},
+    "card": {"range":[11933,12071],"exactBody":139,"exactPublication":139,"differentAudio":109,"firstAudioDifference":{"poll":11933,"native":3626,"original":4605},"audioInterval":"first C0DC to C114+6"},
+    "mapAudio": {"range":[10650,12075],"compare":"audiodiff with the 4384-byte records in GAMES-124/original-a/replay1/buffers.bin","normalizedPendingQueuesBeforePoll":{"11754":{"original":[],"native":["3F"]},"11850":{"original":["F1","23"],"native":["23"]}},"originalF850":{"11753":[],"11784":["3F","21"],"11849":["F1","23"]},"mapOriginalSha256":"83bb95d3bf9c4ac509fb75d46ec7058499a2bc055931aec1e1bc8e1c25010136","audioDiffSha256":"2cef2ba8a7da286c712844a4b63e616cc592b186fad15d0e00b3a6e9e015afa9"},
+    "remaining": {"poll":13122,"playerCycles":1206,"prefixCycles":17631,"tailCycles":7087,"previousCommitCandidates":2,"deadline":[7070,7095],"firstDifferentRead":13123,"originalReturnPc":"FF11","originalNextRead":13124},
+    "regression": {"buttons43000Sha256":"e29d83ec9828bb740e9a39174473ea67fbfe4e7a9f1fc52f955dbbf458852392","unchangedBuffers":{"mainFrames":77688,"mainSha256":"f96917839dd11e423f58dcb402bfa6ba84ee0600a215ba342b6f7ffc2995f450","alternateFrames":17730,"alternateSha256":"e125687e16e83dccd6e54507c4fa8663220e87716e36291773cbcc33d46a36b4","secretWindows":14,"secretFrames":37383},"editor":"6000.6.10f1","editorCompile":{"errors":0,"warnings":2},"packageFilesCompared":798,"editorMatchesWindowsStates":[131,31],"bothFinal":{"world":3,"completed":3,"maskCompleted":7},"allMainFramebuffersSha256":"8f5592f60d8e5d5b288d34670d392ac68747a0015484e11f466e154d857fee7d","contractGroups":23,"suiteResult":[19,24],"suiteStrict":[8,24],"comparisonBuild":"build_01ce680c28a4","newStandaloneBuilt":false}
+  },
+  "missionFramesRegression": {
+    "build":"build_df5255f55e65","buildReference":"games34-bonus.json#missionFrames",
+    "input":"Art/Playthroughs/TAS-4739M-Unity-three/input.bin","inputSha256":"6b74e578cf0a16baab9e4bdd46d4a7d55f2eb6cdc87d715d2d71a44f2bd9437d","originalMovieBytesThrough":12915,"retimedFrom":12916,
+    "windowsClears":[{"poll":6157,"world":2,"completed":1},{"poll":11556,"world":0,"completed":2},{"poll":17074,"world":1,"completed":3}],
+    "final":{"poll":17730,"world":3,"phase":"Mission","completed":3,"mask":7},"windowsStates":31,"nativeWindowsPixelMatches":17,
+    "coreBufferSha256":"e125687e16e83dccd6e54507c4fa8663220e87716e36291773cbcc33d46a36b4",
+    "evidence":"Art/Temp/GAMES-34/mission-frames/alternate-order/proof.json","preserved":"_incremental-20261129-GAMES-34-mission-frames"
+  },
+  "arenaFadeRegression": {
+    "build":"build_418f6d6d45c0","buildReference":"games34-bonus.json#arenaFade",
+    "input":"Art/Playthroughs/TAS-4739M-Unity-three/input.bin","inputSha256":"6b74e578cf0a16baab9e4bdd46d4a7d55f2eb6cdc87d715d2d71a44f2bd9437d","originalMovieBytesThrough":12915,"retimedFrom":12916,
+    "windowsClears":[{"poll":6157,"world":2,"completed":1},{"poll":11556,"world":0,"completed":2},{"poll":17074,"world":1,"completed":3}],
+    "final":{"poll":17730,"world":3,"phase":"Mission","completed":3,"mask":7},"windowsStates":31,"nativeWindowsPixelMatches":17,
+    "coreBufferSha256":"c64cc64c1a87284cf4919b23164333b79d32a91af9fd1f263f4d4f8ca6cdb4ef",
+    "evidence":"Art/Temp/GAMES-34/arena-fade/alternate-order/proof.json","preserved":"_incremental-20261129-GAMES-34-arena-fade"
+  },
+  "roofPaletteRegression": {
+    "build": "build_e7c8f3803bc2",
+    "buildReference": "games34-bonus.json#roofPalette",
+    "input": "Art/Playthroughs/TAS-4739M-Unity-three/input.bin",
+    "inputSha256": "6b74e578cf0a16baab9e4bdd46d4a7d55f2eb6cdc87d715d2d71a44f2bd9437d",
+    "originalMovieBytesThrough": 12915,
+    "retimedFrom": 12916,
+    "windowsClears": [{"poll":6157,"world":2,"completed":1},{"poll":11556,"world":0,"completed":2},{"poll":17074,"world":1,"completed":3}],
+    "final": {"poll":17730,"world":3,"phase":"Mission","completed":3,"mask":7},
+    "windowsStates": 31, "nativeWindowsPixelMatches": 17,
+    "coreBufferSha256": "14ca7134ff8dcb255a730e4bfeabb1151d2b7765aef6cc2d2fcd6e55b6ffc9fb",
+    "evidence": "Art/Temp/GAMES-34/roof-palette/alternate-order",
+    "backup": "_maintenance/GAMES-34-roof-palette-alternate-order.zip"
+  },
+  "date": "2026-11-29",
+  "sourceBase": "476336e5b88b873a01cba8cc11b80c22c30c7e5e plus working tree",
+  "previous": "games121-projectile-contact.json",
+  "build": {
+    "editor": "6000.6.10f1 (40e81493c67d)",
+    "id": "build_7eef4fa6c03a",
+    "exe": "Art/Build/GAMES-123-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryManifestSha256": "3ca56b88ec6eab6ce5ef2a428e9ceea5549a77ee94c7a3f28b70651119dc2903",
+    "matchingPackageFiles": 751, "warnings": 7, "errors": 0
+  },
+  "wolfduck": {
+    "romSha256": "1271dce8678ffc261e2c05cc785ae53e29ac1f9ecf6265a4265bed825abb0a00",
+    "changes": "Bank-6 Thunder bolt charging, launch and falling flight; ceiling response and firing-pose timing; Select and hit sounds; the shot is committed before the overhead grab in the same player dispatch. Resident section fade resumes through the controller hook before the streaming loop.",
+    "measurements": "118 reached and supported bolt intervals matched the USA Mesen trace, including all 13 falling steps. For the two traced regions of the run, every available uninterrupted supported prefix from FECF to CABB/CAD1 matched the observed elapsed cycles.",
+    "mesenTraces": {"charging-original/phase.csv": "0a1010f4869aeb3f95fb8e85f90511ac1102f50dc7df51d638ae12f8b1deb4a1", "pre-yield/phase.csv": "36879e7a9a8ebdc9d74a33cf7b0cd25fa988e31ca0e3d9350199c2a57548ae29"},
+    "queueAt13026": [17,18],
+    "unchangedTas": {"inputs":38650,"clears":[6157,11556],"heroMatchesBothFromSelection":[857,13123],"heroMatchesFceuxFromSelection":[857,13587],"firstMesenHealthDifference":13231}
+  },
+  "recordings": {
+    "originalThree": {"session":"20261031T021326Z","polls":77688,"clears":[16786,41327,73824],"fourthSelected":74402,"lastPhase":"Mission","world":3,"mask":7,"originalGameplayDifferencesFrom8":0,"unchangedBuffersFromGames121":true},
+    "derivedThree": {"session":"TAS-4739M-Unity-three","polls":17730,"clears":[6157,11556,17074],"lastPhase":"Mission","world":3,"mask":7,"fixedButtonsSha256":"6b74e578cf0a16baab9e4bdd46d4a7d55f2eb6cdc87d715d2d71a44f2bd9437d","coldNativeBuffersSha256":"71f7bde0a652f93d21d8348f721aae07bf4eeaa726223a7ca617d9fb582be6fa"}
+  },
+  "checks": {
+    "playerVsNative": {"originalThree":[34,22],"unchangedTas":[69,46],"derivedThree":[31,17],"columns":["state snapshots","full color-index frames"],"differences":0},
+    "previousFive": {"polls":243602,"gameplayDifferences":0,"byteIdenticalSessions":4,"onlyChangedOffsetInOtherSession":"$16 controller latch in 20261019T050329Z"},
+    "suite":{"result":19,"strict":8,"total":24,"errors":0,"passingMission1ContractGroups":18},
+    "knownImageDifference":{"poll":40565,"matchingRgbPixels":57039,"total":61440},
+    "evidenceRoot":"Art/Temp/GAMES-123",
+    "playerComparisonSha256":"4b8669529769d47d9686ba843087689c8f3eedd0fc8083f3c920356b302ab02d",
+    "interactiveWindow":{"build":"GAMES-121","size":[768,720],"routeFrames":7000,"twoDistinctCaptures":true,"exceptions":0,"exitCode":0,"file":"window-121/window-b.png","sha256":"80caba6b21c5564f67eeff21aa84f0e8b65befb025285e0fe0933d51feeeb12f"}
+  }
+}

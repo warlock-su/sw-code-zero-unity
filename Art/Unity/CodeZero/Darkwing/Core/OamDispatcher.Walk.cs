@@ -270,9 +270,11 @@ namespace Darkwing.Core
             byte flip = (byte)(flags & 0x40);
             yield return 3;
             _player.ScrollStep = flip;
+            _player.NativePaletteScratchAssigned?.Invoke(_player, flip); // $80F9 / $98F9 STA $10
             yield return flip == 0 ? 3 : 2;
             if (flip != 0) yield return 2;
             yield return 3;
+            (_player.TileMap as LevelTileMap)?.StoreBandScratch(0, (byte)(flip >> 6)); // $80FE / $98FE
             yield return 4;
             byte animation = state.AnimNumber;
             yield return 4 + IndexedReadExtra(UseBank4Tables ? 0xB222 : 0xB429, animation);
@@ -381,6 +383,8 @@ namespace Darkwing.Core
             yield return 4;
             byte relY = state.ScreenY;
             yield return 3;
+            var tileMap = _player.TileMap as LevelTileMap;
+            tileMap?.StoreBandScratch(1, relY); // $8184 / $9975
             yield return 2;
             yield return 5;
             int count = parts[partsBase];
@@ -398,6 +402,7 @@ namespace Darkwing.Core
             byte priority = (byte)(flags & 0x20);
             byte flip = _player.ScrollStep;
             yield return 3;
+            tileMap?.StoreBandScratch(0, priority); // $8198 / $9989
             yield return 4;
             yield return 2;
             int coordLo = UseBank4Tables ? 0xAF27 : 0xAE53;

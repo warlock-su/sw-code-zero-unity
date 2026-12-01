@@ -54,9 +54,29 @@ public static class SchedulerExecutionVerify
         Require(split.BeginNmi(3, threshold + 60000, 0, 0) && split.Anchors == 2 && split.Refusals == 1,
             "fresh admission after refusal without losing diagnostics", ref checks);
 
-        var unbusy = ClockAt(new[] { busyEnd }, threshold);
-        Require(!unbusy.CompleteTail(NewTail()) && unbusy.LastOutcome == MissionClock.TailResult.Unbusy,
-            "Busy=0 before yield must refuse", ref checks);
+        int[] yieldCuts = { busyEnd, busyEnd + 1, busyEnd + 8 };
+        var yieldTail = NewTail();
+        var unbusy = ClockAt(yieldCuts, threshold);
+        Require(unbusy.CompleteTail(yieldTail) && unbusy.Stage == MissionClock.Phase.Running &&
+            unbusy.LastOutcome == MissionClock.TailResult.Unbusy && !yieldTail.Busy &&
+            yieldTail.ProcessState == FrameScheduler.Running, "publish before the waiting-state store", ref checks);
+        Require(unbusy.ContinueNmi(2, 23, 57, threshold + 30000, out _, 641, 640) &&
+            unbusy.CompleteTail(yieldTail), "published NMI resumes the yield", ref checks);
+        var expectedYieldCommits = new System.Collections.Generic.SortedSet<long>();
+        foreach (int cut in yieldCuts)
+        {
+            var measured = NewTail();
+            measured.AdvanceTo(cut);
+            long start = threshold - cut;
+            long handler = start + measured.Cycles + MissionClock.EntryCycles;
+            int publication = (handler & 1) == 0 ? 641 : 640;
+            expectedYieldCommits.Add(start + total + MissionClock.EntryCycles + publication + 23 + MissionClock.BankGateCycles + 57);
+        }
+        Require(expectedYieldCommits.SetEquals((System.Collections.Generic.List<long>)ClockField("_commits").GetValue(unbusy)),
+            "published yield uses each handler's DMA parity", ref checks);
+        var mixedPublication = ClockAt(new[] { cuts[2], busyEnd }, threshold);
+        Require(!mixedPublication.CompleteTail(NewTail()) && mixedPublication.LastOutcome == MissionClock.TailResult.Split,
+            "Running candidates disagree on publication", ref checks);
         var committed = ClockAt(new[] { total + 1, total + 10, total + 100 }, threshold);
         Require(committed.CompleteTail(NewTail()) && committed.Stage == MissionClock.Phase.Waiting &&
             committed.RunningPasses == 0, "all committed does not invent lag", ref checks);

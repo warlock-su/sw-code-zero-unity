@@ -239,6 +239,29 @@ namespace Darkwing.Core
         }
 
         private int _dialogStage;
+        private bool _bonusDialog;
+
+        private void FinishBonusDialog()
+        {
+            _bonusDialog = false;
+            _game.Oam.PrimeShadowCursor(4); // $D9FC-$DA00
+            _game.Oam.HideShadow();
+            _game.EndingScreen = false;
+            _game.WorldRunning = true;
+            _game.ResidentProcess = null;
+            _game.BeginSectionTransition(_game.Player.PendingEvent);
+        }
+
+        // $D9B2: both bonus modes use the task-4 instruction panel from $9E00.
+        internal void BeginBonusDialog()
+        {
+            _bonusDialog = true;
+            _dialogStage = 0;
+            _game.PlaySound(0xF2);
+            _game.BeginResidentFade(false);
+            _game.ResidentProcess = StepResidentDialog;
+        }
+
         private void StepResidentDialog(NesButtons pad)
         {
             byte pressed = ResidentPad(pad);
@@ -252,26 +275,33 @@ namespace Darkwing.Core
                     _dialogStage = 2; return;
                 case 2:
                     _game.RenderOff(); _game.ClearObjectRamAndScroll(); _game.Oam.HideShadow();
-                    _game.FillVramPages(0x20, 2, 0); _dialogStage = 3; return;
+                    _game.FillVramPages(0x20, 2, 0);
+                    if (!_bonusDialog) _game.PlaySound(0xF2); // $C995; $D9B4 queues it before the fade
+                    _dialogStage = 3; return;
                 case 3:
                     _game.RunBank2Task(4); _game.EndingScene9E00();
-                    _game.SyncScenePlayer();
-                    World.StreamId = 0x0A;
+                    if (!_bonusDialog) _game.SyncScenePlayer();
+                    World.StreamId = _bonusDialog
+                        ? (byte)(_game.Player.PendingMissionFlag == 0xFF ? 0x0B : 0x0C)
+                        : (byte)0x0A;
                     _dialogStage = 30; return;
                 case 30: // $9E61's engine/yield precedes $9E64's $AA00 clear/yield
                     _game.ResidentWalk(); _dialogStage = 31; return;
                 case 31:
-                    _game.Text.Start(0x0A); _dialogStage = 4; return;
+                    _game.Text.Start(World.StreamId); _dialogStage = 4; return;
                 case 4:
                     StepText(_game.Text, pressed);
                     if (_game.Text.WalkRequired) _game.ResidentWalk();
                     if (_game.Text.Running) return;
-                    World.StreamId = 0x0D; _game.Text.Start(0x0D); _dialogStage = 5;
+                    if (_bonusDialog && World.StreamId == 0x0C) { FinishBonusDialog(); return; }
+                    World.StreamId = (byte)(_bonusDialog ? 0x12 : 0x0D);
+                    _game.Text.Start(World.StreamId); _dialogStage = 5;
                     return;
                 case 5:
                     StepText(_game.Text, pressed);
                     if (_game.Text.WalkRequired) _game.ResidentWalk();
                     if (_game.Text.Running) return;
+                    if (_bonusDialog) { FinishBonusDialog(); return; }
                     _game.PlaySound(1); _game.BeginResidentFade(false); _dialogStage = 6;
                     return;
                 case 6:

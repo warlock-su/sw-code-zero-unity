@@ -5,7 +5,7 @@ namespace Darkwing.Core
     public sealed partial class PlayerCore
     {
         /// <summary>$CAFC → $CB41 table dispatch into a state handler (same for every state).</summary>
-        private static int StateDispatchCycles()
+        internal static int StateDispatchCycles()
             => 4 + ScrollBranch(0xCAFF, 0xCB41, true) + 2 + 2 + 5 + 2 + 5 + 3 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
 
         /// <summary>$CFD7 crouch while Down is held: the crouch pose freezes on frame 1, then
@@ -122,6 +122,47 @@ namespace Darkwing.Core
             c += 3 + 2 + 3;                                                            // BNE $D152, CMP #8, BNE $D15E
             int y = Y;
             return c + 6 + PlayerSnapUp(ref y, lastY & 15) + 6 + 18 + 2 + 6;
+        }
+
+        private bool TryMeasureHurt06Cycles(out int cycles, out string unsupported)
+        {
+            cycles = -1; unsupported = null;
+            try
+            {
+                int anim = Objects.Slots[0].AnimNumber;
+                int c = StateDispatchCycles() + 4 + 2 + ScrollBranch(0xD29F, 0xD2A8, anim == 0x0B);
+                if (anim != 0x0B) c += 2 + ScrollBranch(0xD2A3, 0xD2A8, anim == 0x0C);
+                if (anim is 0x0B or 0x0C)
+                {
+                    c += 3 + ScrollBranch(0xD2AA, 0xD2C0, StateTimer != 0);
+                    cycles = c + (StateTimer != 0 ? 5 + 6 : 3 + 2 + 2 + 2 + 2 + 3 + 3 + 6);
+                    return true;
+                }
+                c += 3 + 2 + 4 + 2 + 4 + 3 + ScrollBranch(0xD2CF, 0xD2D8, StateTimer != 0);
+                if (StateTimer == 0) { cycles = c + 2 + 3 + 3 + 6; return true; }
+                int velocity = ((byte)YVelInt << 8) | YVelFrac;
+                c += 3 + 2 + ScrollBranch(0xD2DC, 0xD316, StateTimer != 0x0F);
+                ObjectSystem.Slot afterimage = null;
+                if (StateTimer == 0x0F)
+                {
+                    // $D2DE..$D313: $F5FC cuts velocity; $FA6C sets slot 5's pose.
+                    // Both collision scans see the newly active slot with $0575 cleared.
+                    velocity = 0xFFAB;
+                    afterimage = new ObjectSystem.Slot { Active = true, Flags = Flags, BehaviorParam = 0 };
+                    c += 6 + 20 + 2 + 4 + 4 + 4 + 2 + 2 + 6 + 23
+                        + 4 + 4 + 4 + 4 + 4 + 2 + 2 + 4 + 4 + 4 + 2 + 4 + 4;
+                }
+                int y = Y, state = State;
+                c += 2 + 2 + 2 + 6 + Air01Vertical(X, ref y, YFrac, ref velocity, ref state, -1,
+                    TimingAudioQueueAccepts?.Invoke(), out _, out _, out _, afterimage);
+                bool right = (DirBits & 1) == 0;
+                c += 5 + 2 + 3 + 2 + ScrollBranch(0xD327, 0xD339, right);
+                c += 2 + 6 + ExpandedHorizontalSimple(X, y, right, 0x80, 0, right ? 0 : 3, afterimage: afterimage);
+                c += 4 + 2 + 4 + (right ? 0 : 3);
+                cycles = c + 4 + 4 + 4 + 4 + 6; // $D346 copies the final X to slot 5
+                return true;
+            }
+            catch (NotSupportedException e) { unsupported = e.Message; return false; }
         }
 
         /// <summary>JSR $F2D7 with A=6/Y=2 from a non-air state, priced by the shared mover.</summary>

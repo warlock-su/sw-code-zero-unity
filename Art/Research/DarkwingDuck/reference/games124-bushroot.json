@@ -1,0 +1,38 @@
+{
+  "issue": "GAMES-124",
+  "date": "2026-11-29",
+  "previous": "games123-wolfduck.json",
+  "sourceBase": "476336e5b88b873a01cba8cc11b80c22c30c7e5e plus local source changes",
+  "build": {
+    "unity": "6000.6.10f1 (40e81493c67d)", "id": "build_09bdfa2ce800",
+    "player": "Art/Build/GAMES-124-Unity6000.6.10f1/DarkwingDuck.exe",
+    "manifestSha256": "188f1cce338bc34dae6a2274f6a9e952b77858c8a51d4a5acd1c385a183aa109",
+    "packageFilesMatchedBeforeAfterAndWorkspace": 751, "warnings": 7, "errors": 0
+  },
+  "gameplay": {
+    "controller": "World staging at $DE86 and map painting at $D969 do not read the pad. The next physical right press selects world 4.",
+    "bank6": "Actors $27 and $28 use their own vertical velocity, patrol probes and firing timers. The $A9BB projectile offsets its parent by ten pixels.",
+    "player": "$EBDB and $EBE3 process the maximum tile class; class 7 sets sprite priority and clears the collision event. The $F3A2 return preserves the comparison carry even on a pass-through platform. The caller at $CE10 preserves the air state on class 2.",
+    "bank1": "Bushroot $49 and the linked teleport plant $4B use the bank-1 state transitions, object-slot references, arena edge edits, countdown, jumps and spawns.",
+    "fixedRecording": "Art/Playthroughs/TAS-4739M-Unity-four",
+    "fixedInputSha256": "05e0b3ed3754b9f731e3763c1c2746ca5a189cd5cae27ed5df1358fc83c3530f",
+    "coldBuffersSha256": "ba8b2844646bc61fd55e5eea5f73136026097cd8abf3efc492b7fb0c04ae2c8c",
+    "physicalPolls": 23500, "clears": [6157,11556,17074,22510], "fifthSelected": 22548,
+    "final": {"phase":"Mission","world":5,"completed":4,"mask":23},
+    "sourceComparison": {"reference":"TAS-4739M FCEUX 2.2.2 pre-input RAM at the source index from retime","physicalRange":[17112,22509],"comparisons":5398,"heroXYDifferences":0,"heroStateDifferences":0,"rngTupleDifferences":36},
+    "nextMeasuredDifference": {"route":"longer retimed TAS", "world":5,"physical":23812,"source":23812,"sourceHeroXY":[865,301],"nativeHeroXY":[865,304]}
+  },
+  "original": {
+    "recording":"Art/Playthroughs/TAS-4739M-Mesen-seven","inputSha256":"137813809fb97f678b63ff2497408e3ab7c4c2829295da6aa8625183e9d1cbc2",
+    "coldRuns":2,"pollsPerRun":39200,"bytesPerPoll":4384,"differingPolls":[1,2,3,4,5,6,7],
+    "buffersSha256":["c0de86e3f24e23f9de504fc4260e93338df525b44ad99b49bb866244201c1644","c413f99a5c0db9096a36f214f00bc3a70f81dd0ce48b1a3e32d495e52b8ce53a"],
+    "ordinaryClears":[6157,11556,17076,22512,28056,33316],"scene11":38686,"completeByteAt39200":0
+  },
+  "verification": {
+    "evidence":"Art/Temp/GAMES-124","playerComparisonSha256":"ef3c12af42859ce9191b336039d97a8de83148853af3bfe176e6f68608141cc9",
+    "stateAndFrameCounts":{"recordedThree":[34,22],"rawTas":[69,46],"derivedFour":[42,25]},"playerCoreDifferences":0,
+    "originalHumanClears":[16786,41327,73824],"rawTasClears":[6157,11556],"previousRegression":{"recordings":6,"physicalPolls":282252,"gameplayDifferences":0},
+    "suite":{"resultPass":19,"strictPass":8,"total":24,"executionErrors":0,"mission1ContractGroupsPass":18},
+    "interactiveWindow":{"build":"GAMES-123","size":[768,720],"ordinaryColdBoot":true,"captureReports":"window-dpi/player_smoke.json","exceptions":0,"exitCode":0,"samplesOutsideWatermarkPerImage":59136,"nativeEquivalentPolls":[551,1110],"exactRgb":[58020,59132],"largestChannelDelta":[2,1]}
+  }
+}

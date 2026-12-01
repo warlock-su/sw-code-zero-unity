@@ -9,8 +9,13 @@ namespace Darkwing.Core
         public bool PowerOnActive => PowerOn != null && PowerOn.Active;
         // A Running inline pass resumes after RTI without another FECF/C162 hook.
         // Once the timed region ends, the existing untimed resident keeps ownership.
-        internal bool ResidentInputHookReady => !PowerOnActive &&
+        internal bool ResidentInputHookReady => !PowerOnActive && !(Stage == Phase.MissionCleared && _clearStage == 13) &&
+            !(Stage == Phase.Ending && _endingStep == EndingStep.ShowPanel) &&
             (ResetClock == null || !ResetClock.Active || ResetClock.Stage == ResetProcessClock.Phase.Body);
+        // $C976 and $D93C resume a one-frame yield directly at JSR $C14E.
+        internal bool ResumesAtRenderOff => (_game.ResidentProcess == StepResidentDialog && _dialogStage == 2)
+            || (_game.ResidentProcess == StepResidentClear && _clearStage == 12)
+            || (_game.ResidentProcess == StepResidentEnding && _endingStep == EndingStep.DrawPanel);
         public long PowerOnBoundaryMaster { get; private set; }
         private ResetResidentTiming.BodyWork _resetBodyWork;
         private ResetResidentTiming.BodyWork _loaderCompletion;

@@ -108,7 +108,7 @@ namespace Darkwing.Core
             return (_spawnedMask[placementIndex >> 3] & (1 << (placementIndex & 7))) != 0;
         }
 
-        /// <summary>Raw $0340-mask read (behavior 29's $0301-class checks use indexes).</summary>
+        /// <summary>Raw $0340-mask read; unlike the palette mirror, this is placement state.</summary>
         public byte SpawnedBitmask(int cell) => _spawnedMask[cell & 31];
         public void ClearSpawnMask() => System.Array.Clear(_spawnedMask, 0, _spawnedMask.Length);
 
@@ -136,6 +136,30 @@ namespace Darkwing.Core
         public int PlacementListIndex { get; private set; } = -1;
 
         private GameData.LevelDef[] _placementLists;
+        internal byte[] PlacementBank;
+
+        // The $80DA lookahead can step past the first entry to Y=$FF. The hardware
+        // reads that byte offset from all five parallel arrays, even for a short list.
+        private bool TryReadPlacement(GameData.LevelDef level, int index, out GameData.Placement placement)
+        {
+            if ((uint)index < level.ObjectCount)
+            {
+                placement = level.Objects[index];
+                return true;
+            }
+            placement = default;
+            if (PlacementBank == null || (uint)index > 255 || (uint)PlacementListIndex >= ListXloPtrLo.Length)
+                return false;
+            int x = ((ListXloPtrHi[PlacementListIndex] << 8) | ListXloPtrLo[PlacementListIndex]) - 0x8000 + index;
+            int stride = level.ObjectCount;
+            if (x - stride < 0 || x + 3 * stride >= PlacementBank.Length) return false;
+            placement = new GameData.Placement {
+                Index = index, ScreenX = PlacementBank[x - stride], X = PlacementBank[x],
+                ScreenY = PlacementBank[x + stride], Y = PlacementBank[x + 2 * stride],
+                Type = PlacementBank[x + 3 * stride]
+            };
+            return true;
+        }
 
         /// <summary>Supplies the per-world lists $8000 selects between; index = $31.</summary>
         public void InitPlacementLists(GameData.LevelDef[] lists)
@@ -171,29 +195,15 @@ namespace Darkwing.Core
 
         /// <summary>
         /// $8040, the re-anchor $DE93 runs after the staging loop when $31 &lt; 7.
-        /// Pass 1 takes the first entry whose row equals $FB with X &gt;= scroll X
-        /// ($804B/$804F SBC/SBC, found on BCS = no borrow); if none, pass 2 takes the
-        /// first entry in that row with X &lt; scroll+0xFF ($8058-$8076). Neither
-        /// happening, INY wraps Y to 0 and $8056/$807B store 0 into both cursors.
+        /// Takes the first byte index whose row equals $FB with X &gt;= scroll X.
+        /// If none matches, INY wraps and $8056/$807B store 0 into both cursors.
         /// </summary>
         public void AnchorPlacementCursors(ushort scrollX, byte scrollRow)
         {
-            var level = Placements;
-            if (level == null) return;
-            int n = System.Math.Min(level.ObjectCount, 256);
-            for (int y = 0; y < n; y++)
-            {
-                if (level.Objects[y].ScreenY != scrollRow) continue;
-                if (PlacementX(level, y) >= scrollX) { CursorFwd = CursorRev = (byte)y; return; }
-            }
-            ushort ahead = (ushort)(scrollX + 0xFF);        // $8058-$8063: $FC + $FF with the carry into $FD
-            for (int y = 0; y < n; y++)
-            {
-                if (level.Objects[y].ScreenY != scrollRow) continue;
-                if (PlacementX(level, y) < ahead) { CursorFwd = CursorRev = (byte)y; return; }
-            }
-            CursorFwd = 0;
-            CursorRev = 0;
+            LastPlacementAnchorCycles = TryScanPlacementAnchor(scrollX, scrollRow, out byte cursor, out int cycles, out string reason)
+                ? cycles : -1;
+            PlacementAnchorTimingUnsupportedReason = reason;
+            if (Placements != null) CursorFwd = CursorRev = cursor;
         }
 
         /// <summary>
@@ -225,7 +235,7 @@ namespace Darkwing.Core
         private void ForwardPass(GameData.LevelDef level, ushort sx, ushort sy)
         {
             int y = CursorFwd;
-            while (y < level.ObjectCount && InWindow(level, y, sx, sy))
+            while (InWindow(level, y, sx, sy))
             {
                 TryActivate(level, y, sx, sy);              // $80FC
                 y++;                                        // $80C9 INC $70
@@ -236,8 +246,8 @@ namespace Darkwing.Core
             int r = y;
             for (int steps = 0; steps < 256; steps++)       // $80D1 DEY / $80D5 BEQ $80D1
             {
-                r--;
-                if (r < 0 || !InWindow(level, r, sx, sy)) break;
+                r = (r - 1) & 255;
+                if (!InWindow(level, r, sx, sy)) break;
             }
             CursorRev = (byte)(r & 0xFF);                   // $80D7 STY $71
         }
@@ -245,27 +255,22 @@ namespace Darkwing.Core
         private void ReversePass(GameData.LevelDef level, ushort sx, ushort sy)
         {
             int y = CursorRev;
-            while (y < level.ObjectCount && InWindow(level, y, sx, sy))
+            while (InWindow(level, y, sx, sy))
             {
                 TryActivate(level, y, sx, sy);
                 y--;                                        // $80B0 DEC $71
                 if (y < 0) { y = 255; }                     // the ROM wraps and keeps walking
                 if (y == 0) break;                          // $80B2 BNE exits when $71 lands on 0
-                if (y >= level.ObjectCount) break;          // wrapped past the list
             }
             CursorRev = (byte)y;
             int f = y;                                      // $80B4 LDY $71 / $80B6 INY
             for (int steps = 0; steps < 256; steps++)
             {
-                f++;
-                if (f == 256) { f = 0; break; }
+                f = (f + 1) & 255;
                 if (!InWindow(level, f, sx, sy)) break;
             }
             CursorFwd = (byte)f;                            // $80BC STY $70
         }
-
-        private ushort PlacementX(GameData.LevelDef level, int index)
-            => (ushort)((level.Objects[index].ScreenX << 8) | level.Objects[index].X);
 
         /// <summary>$80DA: the entry is inside the window when both 16-bit
         /// (placement − scroll) differences lie in [0x0000, 0x00FF]. The Y low compare
@@ -273,9 +278,8 @@ namespace Darkwing.Core
         /// unconditional CLC, so the borrow is what reaches the row compare.</summary>
         private bool InWindow(GameData.LevelDef level, int index, ushort sx, ushort sy)
         {
-            if (index < 0 || index >= level.ObjectCount) return false;
-            var o = level.Objects[index];
-            return InPlacementWindow(PlacementX(level, index),
+            if (!TryReadPlacement(level, index, out var o)) return false;
+            return InPlacementWindow((ushort)((o.ScreenX << 8) | o.X),
                                      (ushort)((o.ScreenY << 8) | o.Y), sx, sy);
         }
 
@@ -312,10 +316,10 @@ namespace Darkwing.Core
         /// </summary>
         private void Activate(GameData.LevelDef level, int index, int slot)
         {
-            var o = level.Objects[index];
+            if (!TryReadPlacement(level, index, out var o)) return;
             var s = Slots[slot];
             s.PlacementIndex = (byte)index;                        // $8134
-            s.X = PlacementX(level, index);                        // $8139/$813E
+            s.X = (ushort)((o.ScreenX << 8) | o.X);                // $8139/$813E
             s.Y = (ushort)((o.ScreenY << 8) | o.Y);                // $8143/$8148
             if (EnemyBehaviors.TryGetType(o.Type, out byte flags, out byte behavior,
                                           out byte anim, out byte param, out byte hp))

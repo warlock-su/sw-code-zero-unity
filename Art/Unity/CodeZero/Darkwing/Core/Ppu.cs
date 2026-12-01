@@ -18,7 +18,7 @@ namespace Darkwing.Core
         public byte Ctrl;        // $2000
         public byte Mask;        // $2001
         public byte ScrollX, ScrollY; // latched at $2005 pairs
-        public int NametableX;   // $2000 bit0 / $FD bit0: horizontal nametable page
+        public int NametableX => Ctrl & 1;
         public ushort VramAddr;  // $2006 latch
         private byte _addrHi;
         private bool _addrSecond;
@@ -34,6 +34,7 @@ namespace Darkwing.Core
         private readonly byte[] _tile = new byte[64];
         private readonly bool[] _backgroundOpaque = new bool[W * H];
         private readonly bool[] _spriteOpaque = new bool[W * H];
+        private readonly byte[] _spriteCountByLine = new byte[H];
 
         public Ppu(GameData data) { _data = data; }
 
@@ -41,7 +42,7 @@ namespace Darkwing.Core
         /// The 9th scroll bit lives in PPUCTRL bit0, not in the $2005 byte.</summary>
         public void SetScroll(int x, int y)
         {
-            NametableX = (x >> 8) & 1;
+            Ctrl = (byte)((Ctrl & 0xFE) | ((x >> 8) & 1));
             ScrollX = (byte)x;
             ScrollY = (byte)y;
         }
@@ -53,7 +54,6 @@ namespace Darkwing.Core
             {
                 case 0x2000:
                     Ctrl = value;
-                    NametableX = value & 1;
                     BgPatternHigh = (value & 0x10) != 0;
                     SpritePatternHigh = (value & 0x08) != 0;
                     break;
@@ -79,6 +79,9 @@ namespace Darkwing.Core
         public void DmaFromPage(byte[] cpuRam, int pageBase)
         {
             System.Array.Copy(cpuRam, pageBase, Oam, 0, 256);
+            // OAMDATA stores palette, priority and flip bits in each sprite's attribute byte.
+            for (int attr = 2; attr < Oam.Length; attr += 4)
+                Oam[attr] &= 0xE3;
         }
 
         public void WriteVram(int addr, byte value)
@@ -136,6 +139,8 @@ namespace Darkwing.Core
             // wraps to row 0 of the SAME page (verified at f12240: page1 rows 0-2 are the
             // new lattice; flipping to page0 shows the stale sky band).
             int scrollX = ScrollX, scrollY = ScrollY;
+            int patternBank = BgPatternHigh ? Chr1Bank : Chr0Bank;
+            int decodedTile = -1;
             for (int py = 0; py < H; py++)
             {
                 int wy = (py + scrollY) % 240;
@@ -160,16 +165,24 @@ namespace Darkwing.Core
                     // NES attribute byte: bits 0-1 TL, 2-3 TR, 4-5 BL, 6-7 BR (16px cells in a 32px block)
                     int shift = ((row & 0x10) != 0 ? 4 : 0) | ((col & 0x10) != 0 ? 2 : 0);
                     int palSlot = (attrByte >> shift) & 3;
-                    Decode(tileIdx, BgPatternHigh ? Chr1Bank : Chr0Bank);
+                    // Neighbouring pixels sample the same decoded tile. CHR and its bank
+                    // are constant for this composition; sprite decoding starts afterwards.
+                    if (tileIdx != decodedTile)
+                    {
+                        Decode(tileIdx, patternBank);
+                        decodedTile = tileIdx;
+                    }
                     int ci = _tile[(row & 7) * 8 + (col & 7)];
                     _backgroundOpaque[destination] = ci != 0;
                     framebuffer[destination] = PaletteRam[ci == 0 ? 0 : palSlot * 4 + ci];
                 }
             }
             if (!sprites) return;
+            System.Array.Clear(_spriteCountByLine, 0, H);
             for (int s = 0; s < 64; s++)
             {
                 int y = Oam[s * 4] + 1;
+                if (y >= H) continue;
                 int tile = Oam[s * 4 + 1];
                 int attr = Oam[s * 4 + 2];
                 int x = Oam[s * 4 + 3];
@@ -181,6 +194,10 @@ namespace Darkwing.Core
                 {
                     int sy = y + (flipV ? 7 - ty : ty);
                     if ((uint)sy >= H) continue;
+                    // The first eight OAM records in range own this line even when
+                    // their pixels are transparent, clipped, or behind the background.
+                    if (_spriteCountByLine[sy] == 8) continue;
+                    _spriteCountByLine[sy]++;
                     for (int tx = 0; tx < 8; tx++)
                     {
                         int sx = x + (flipH ? 7 - tx : tx);

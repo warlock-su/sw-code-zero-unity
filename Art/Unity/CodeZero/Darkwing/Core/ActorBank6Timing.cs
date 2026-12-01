@@ -45,7 +45,7 @@ namespace Darkwing.Core
                     cycles += 3 + 3;
                 }
             }
-            return cycles + ActorEventTiming.ContactTail(objects, player, target);
+            return cycles + ActorEventTiming.ContactTail(objects, player, target, events);
         }
 
         public static int ProjectileTargetEarlyNoHit(ObjectSystem objects, ObjectSystem.Slot target)
@@ -75,6 +75,14 @@ namespace Darkwing.Core
 
         public static int Behavior(ObjectSystem.Slot target, int slotIndex, PlayerCore player, ITileMap tiles, ActorEventTiming events = null)
         {
+            if (target.Behavior == 0x10) return RailHandle(target, player, tiles, events);
+            if (target.Behavior == 3) return ThunderBoltCycles(target, slotIndex, player, tiles);
+            if (target.Behavior == 0x26) return RoamerCycles(target, player);
+            if (target.Behavior is 0x36 or 0x3E) return FlingerApproach(target, player);
+            if (target.Behavior == 0x39) return RollerCycles(target, player, tiles);
+            if (target.Behavior == 0x3D) return MiniDoorCycles(target);
+            if (target.Behavior == 0x0F && (target.StateLow & 2) != 0 && target.AnimNumber == 0x5E)
+                return HeavyChargeJump(target, player, tiles);
             if (target.Behavior == 0 || target.Behavior == 0x44 || target.Behavior == 0x45) return 6;
             if (target.Behavior == 0x0F && (target.StateLow & 2) == 0)
             {
@@ -218,7 +226,12 @@ namespace Darkwing.Core
                 return PickupTest(target, slotIndex, player, events, target.Behavior == 0x09);
             if (target.Behavior == 0x2A) return Behavior2A(target, player, events);
             if (target.Behavior == 0x0B) return Behavior0B(target);
+            if (target.Behavior is 0x40 or 0x41) return HoverBomber(target, player, tiles);
+            if (target.Behavior == 0x42) return Licker(target, player, tiles);
+            if (target.Behavior == 0x43) return Lobber(target, player, tiles, events);
             if (target.Behavior == 0x21 || target.Behavior == 0x22) return Behavior21(target, player, tiles);
+            if (target.Behavior == 0x25) return BombFrogCycles(target, player, tiles, events);
+            if (target.Behavior == 0x2E) return ZipperCycles(target);
             if (target.Behavior == 0x3A)
             {
                 // $9FCB: state 0 arms the walk-in velocities and flips $0580, then every state tests
@@ -369,13 +382,258 @@ namespace Darkwing.Core
                 cycles += 4 + (landed ? 2 + 3 + 2 + 4 : 4);
                 return cycles + 4 + 2 + 3 + 6;
             }
-            if (target.Behavior == 0x1D) return Behavior1D(target, player);
+            if (target.Behavior == 0x1D) return Behavior1D(target, player, events);
             if (target.Behavior == 0x1E) return Behavior1E(target, player);
             if (target.Behavior == 0x20) return Behavior20(target, player);
             throw new NotSupportedException("bank6 behavior " + target.Behavior.ToString("X2") + " state " + target.StateLow.ToString("X2"));
         }
 
         private const int SetAnimCycles = 6 + 23;                    // JSR $FA6C
+
+        // $8982 and $890B with A=$FD. The saved meter uses zero page and the active meter uses absolute addresses.
+        private static int BoltMeterDrain(byte low, byte high, bool saved)
+        {
+            int access = saved ? 3 : 4;
+            int cycles = 2 + 2 + 3 + 2 + 2 + 3 + 2 + 2 + access + 2 + 3 + 2;
+            int reduced = (byte)(low - 3);
+            bool inDigit = (sbyte)(reduced - 0x70) >= 0;
+            cycles += inDigit ? 3 : 2;
+            if (!inDigit)
+            {
+                int wrapped = (byte)(reduced + 10 + (reduced >= 0x70 ? 1 : 0));
+                cycles += 2 + 2;
+                if (wrapped == 0x6F) cycles += 3 + 2 + 3;
+                else
+                {
+                    cycles += 2 + 3 + access + 2;
+                    cycles += high == 0x70 ? 3 + 2 + 3 : 2 + (saved ? 5 : 6) + 3 + 3;
+                }
+            }
+            return cycles + access + 6;
+        }
+
+        private static int ThunderBoltCycles(ObjectSystem.Slot s, int slotIndex, PlayerCore player, ITileMap tiles)
+        {
+            int state = s.StateLow & 15;
+            byte velocity = s.XVelInt, fraction = s.XVelFrac;
+            int cycles = 4 + 2;
+            if (state == 0)
+            {
+                cycles += 2 + 5 + 5 + 5 + 2 + 5 + 2 + 6 + BoltMeterDrain(player.ActiveGasEnergyLo, player.ActiveGasEnergyHi, false)
+                    + 2 + 6 + BoltMeterDrain(player.GasEnergyLo, player.GasEnergyHi, true) + 7 + 2 + 5;
+                velocity = fraction = 0;
+                state = 1;
+            }
+            else cycles += 3;
+            cycles += 4 + 2;
+            if (s.AnimNumber == 0x14)
+            {
+                cycles += 2 + 4 + 2;
+                if (s.AnimFrame != 4)
+                {
+                    bool left = (s.Direction & 1) == 0;
+                    var motion = ActorMotion.From(s);
+                    cycles += 2 + 3 + 2 + 4 + 2 + Branch(0x84F9, 0x8503, left) + 2 + 6
+                        + ActorMotionTiming.MoveX(ref motion, velocity, fraction, left, left ? 15 : 12, 1, player, tiles, streamedCollision: true);
+                    if (!left) cycles += 3;
+                    cycles += 3 + 2 + Branch(0x850C, 0x84F1, motion.ProbeClass != 3);
+                    if (motion.ProbeClass == 3) cycles += 2 + SetAnimCycles + 2 + 5 + 2 + 5;
+                    return cycles + 6;
+                }
+                cycles += 3 + 2 + SetAnimCycles + 2 + 5 + 2 + 5;
+                velocity = 3;
+                fraction = 0x99;
+            }
+            else cycles += 3;
+            cycles += 4 + 2;
+            if ((state & 2) == 0) return cycles + 3 + TravelingBolt(s, player, tiles, velocity, fraction);
+            cycles += 2 + 3 + 4 + 2 + 2;
+            if (state == 3) return cycles + 2 + 3 + 2 + 5 + 6 + IntegrateAndDecayY(s, player.GravityFrac) + 6;
+            return cycles + 3 + AttachedBoltCycles(s, slotIndex, player);
+        }
+
+        // $852A..$85B2. The pair test reads slots 2 and 3 by absolute address.
+        private static int AttachedBoltCycles(ObjectSystem.Slot s, int slotIndex, PlayerCore player)
+        {
+            int xDistanceCycles = DistanceXBody(s, player, out byte dx);
+            int cycles = 6 + xDistanceCycles + 2 + (dx >= 12 ? 3 : 2);
+            if (dx < 12)
+            {
+                cycles += 6 + DistanceYBody(s, player, out byte dy) + 2 + (dy >= 14 ? 3 : 2);
+                if (dy < 14)
+                {
+                    cycles += 3;
+                    if (player.State == 0) return cycles + 3 + 7 + 6;
+                    cycles += 2 + 3;
+                }
+            }
+            cycles += 2 + (slotIndex == 2 ? 3 : 2);
+            if (slotIndex != 2)
+            {
+                var second = player.Objects.Slots[2];
+                cycles += 4 + (second.Active ? 2 : 3);
+                if (second.Active)
+                {
+                    var third = player.Objects.Slots[3];
+                    int pairX = third.X - second.X;
+                    bool nearX = (byte)Math.Abs(pairX) < 0x18;
+                    cycles += 4 + 2 + 4 + 3 + 4 + 4 + 4 + (pairX >= 0 ? 3 : 2 + 2 + 2 + 2) + 2 + (nearX ? 2 : 3);
+                    if (nearX)
+                    {
+                        int pairY = (byte)second.Y - (byte)third.Y;
+                        cycles += 4 + 2 + 4 + (pairY >= 0 ? 3 : 2 + 2 + 2 + 2) + 2
+                            + (Math.Abs(pairY) < 8 ? 2 + 2 + 4 : 3);
+                    }
+                }
+            }
+            cycles += 4 + 2 + 2 + 2 + 4;
+            if (s.T480 == 0) return cycles + 2 + 7 + 6;
+            cycles += 3 + 6 + xDistanceCycles + 2 + (dx >= 16 ? 3 : 2);
+            if (dx < 16)
+            {
+                cycles += 4 + 2 + ((byte)s.Y >= 16 ? 3 : 2);
+                if ((byte)s.Y < 16)
+                {
+                    cycles += 4 + 2;
+                    if ((byte)player.Y >= 0xEC) return cycles + 3 + 7 + 6;
+                    cycles += 2;
+                }
+            }
+            return cycles + 7 + 4 + 2 + (s.T480 == 0x79 ? 2 + 2 + SetAnimCycles : 3) + 6;
+        }
+
+        // $846D through $84F1 for a launched Thunder bolt.
+        private static int TravelingBolt(ObjectSystem.Slot s, PlayerCore player, ITileMap tiles, byte velocity, byte fraction)
+        {
+            bool left = (s.Direction & 1) == 0;
+            int cycles = 2 + 4 + 2 + Branch(0x8474, 0x849B, left);
+            bool freeEdge = player.ScrollState == 4;
+            cycles += 3 + 2 + Branch(left ? 0x849F : 0x847A, left ? 0x84AB : 0x8486, !freeEdge);
+            if (freeEdge)
+            {
+                bool integrateOnly = left ? (byte)s.X < 0x10 : (byte)s.X >= 0xF0;
+                cycles += 4 + 2 + Branch(left ? 0x84A6 : 0x8481, left ? 0x84AB : 0x8486, !integrateOnly);
+                if (integrateOnly) return cycles + 3 + IntegrateXValues(s, left, velocity, fraction);
+            }
+            byte screenX = (byte)(s.X - player.ScrollX);
+            bool inside = left ? screenX >= 0x10 : screenX < 0xF4;
+            cycles += 4 + 2 + 3 + 2 + Branch(left ? 0x84B3 : 0x848E, left ? 0x84BF : 0x8493, inside);
+            if (!inside)
+            {
+                if (left)
+                {
+                    bool keep = (byte)player.X < 0x2A;
+                    cycles += 4 + 2 + Branch(0x84BA, 0x84A8, keep);
+                    if (keep) return cycles + 3 + IntegrateXValues(s, true, velocity, fraction);
+                }
+                return cycles + 3 + ClearSlotCycles;
+            }
+            var motion = ActorMotion.From(s);
+            cycles += 2 + 6 + ActorMotionTiming.MoveX(ref motion, velocity, fraction, left,
+                left ? 0x1B : 0x18, 2, player, tiles, streamedCollision: true);
+            if (!left) cycles += 3;
+            bool zoneAllows = (player.PendingMissionFlag & 0x80) == 0;
+            cycles += 3 + Branch(0x84C6, 0x84DF, zoneAllows);
+            if (!zoneAllows)
+            {
+                cycles += 4 + 2 + Branch(0x84CD, 0x84D8, left) + 4 + 2;
+                bool keep = left ? (byte)motion.X < 0x10 : (byte)motion.X >= 0xF0;
+                cycles += Branch(left ? 0x84DD : 0x84D4, 0x84F1, keep);
+                if (keep) return cycles + 6;
+                if (!left) cycles += 3;
+            }
+            cycles += 3 + 2 + Branch(0x84E3, 0x84F1, motion.ProbeClass < 3);
+            if (motion.ProbeClass < 3) return cycles + 6;
+            cycles += 2 + Branch(0x84E7, 0x84F1, motion.ProbeClass == 7);
+            return cycles + (motion.ProbeClass == 7 ? 0 : 2 + 5 + 7) + 6;
+        }
+
+        // $8EA3, $8F3F: the airborne $5E animation performs both probes before checking for a wall.
+        private static int HeavyChargeJump(ObjectSystem.Slot s, PlayerCore player, ITileMap tiles)
+        {
+            int cycles = 4 + 2 + 3 + 4 + 2 + Branch(0x8EBF, 0x8F3F, true)
+                + 4 + 2 + 2 + 2 + 2 + 2 + 3;
+            var motion = ActorMotion.From(s);
+            cycles += 2 + 2 + 6 + ActorMotionTiming.MoveY(ref motion, player.GravityFrac, 0x28, 1, player, tiles, out bool landed);
+            bool left = (s.Direction & 1) == 0;
+            cycles += 3 + 2 + 4 + 2 + Branch(0x8F63, 0x8F6D, left) + 2 + 6
+                + ActorMotionTiming.MoveX(ref motion, s.XVelInt, s.XVelFrac, left, left ? 3 : 0, 1, player, tiles);
+            if (!left) cycles += 3;
+            cycles += 4 + Branch(0x8F73, 0x8F90, !landed);
+            if (!landed) return cycles + 6;
+            cycles += 3 + 2 + Branch(0x8F79, 0x8F90, motion.ProbeClass < 3);
+            if (motion.ProbeClass >= 3) cycles += 4 + 5 + 2 + 5 + 2 + SetAnimCycles + 2 + 5;
+            return cycles + 6;
+        }
+
+        private static int RailHandle(ObjectSystem.Slot s, PlayerCore player, ITileMap tiles, ActorEventTiming events)
+        {
+            int cycles = 4 + 2 + 2 + 4 + 3 + 4 + 3 + 5; // $906A indexed dispatch
+            int state = s.StateLow & 15;
+            if (state == 0) return cycles + 2 + 5 + 5 + 2 + 5 + 2 + 5 + 2 + 5 + 2 + 5 + 7 + 6;
+            if (state == 1)
+            {
+                cycles += 6 + AnimRestartCycles + 6 + RailGrab(s, player, s.X, out bool carrying);
+                return cycles + 4 + Branch(0x933A, 0x933D, carrying) + (carrying ? 7 : 0) + 6;
+            }
+            if (state != 2) throw new NotSupportedException("906A rail dispatch state");
+            cycles += 6 + 4 + Branch(0x9408, 0x9414, s.T4A0 != 0);
+            if (s.T4A0 == 0)
+            {
+                if (events == null) throw new NotSupportedException("940C rail sound queue owner absent");
+                cycles += 2 + 6 + events.Enqueue(0x27) + 2 + 5;
+            }
+            bool left = s.Direction == 2;
+            var motion = ActorMotion.From(s);
+            cycles += 7 + 6 + 2 + 4 + 2 + Branch(0x90A7, 0x90B1, left) + 2 + 6
+                + ActorMotionTiming.MoveX(ref motion, s.XVelInt, s.XVelFrac, left, left ? 0x2E : 0x2C, 1, player, tiles);
+            if (!left) cycles += 3;
+            cycles += 3 + Branch(0x90B8, 0x90BE, motion.ProbeClass != 0);
+            if (motion.ProbeClass != 0) cycles += 4 + 2 + 5 + FacingFromDirectionCycles;
+            return cycles + 6 + RailGrab(s, player, motion.X, out _) + 6;
+        }
+
+        // $9379 returns the post-handler carry flag stored in the rail object's $0490.
+        private static int RailGrab(ObjectSystem.Slot s, PlayerCore player, int x, out bool carrying)
+        {
+            carrying = s.T490 != 0;
+            int cycles = 7 + Branch(0x937C, 0x9381, s.T480 == 1);
+            if (s.T480 != 1) return cycles + 3 + 6;
+            const int resetTimer = 2 + 5 + 6;
+            cycles += 4 + Branch(0x9384, 0x938E, carrying);
+            if (!carrying)
+            {
+                bool differentPage = (x >> 8) != (player.X >> 8);
+                cycles += 4 + 4 + Branch(0x938C, 0x93F0, differentPage);
+                if (differentPage) return cycles + resetTimer;
+            }
+            cycles += 4 + Branch(0x9391, 0x93A3, !carrying);
+            if (carrying)
+            {
+                cycles += 4 + Branch(0x9396, 0x93F0, player.YVelInt >= 0);
+                if (player.YVelInt >= 0) return cycles + resetTimer;
+                carrying = false;
+                bool release = player.PressedThisFrame == 4;
+                cycles += 2 + 5 + 3 + 2 + Branch(0x93A1, 0x93F6, release);
+                if (release) return cycles + 2 + 5 + 2 + 5 + 2 + 3 + 6;
+            }
+            cycles += 3 + 2 + Branch(0x93A7, 0x93F0, player.State == 7);
+            if (player.State == 7) return cycles + resetTimer;
+            int deltaX = player.X - x;
+            int dx = Math.Abs(deltaX) & 255;
+            cycles += 6 + 4 + 2 + 4 + 3 + 4 + 4 + 4 + (deltaX >= 0 ? 3 : 2 + 2 + 2 + 2) + 6
+                + 2 + Branch(0x93AE, 0x93F0, dx >= 8);
+            if (dx >= 8) return cycles + resetTimer;
+            int dy = (byte)(player.Y - 0x12) - (byte)s.Y;
+            cycles += 4 + 3 + 2 + 2 + 4 + 6 + 4 + 2 + 4 + (dy >= 0 ? 3 : 2 + 2 + 2 + 2) + 6
+                + 3 + 4 + 2 + Branch(0x93C5, 0x93F0, Math.Abs(dy) >= 5);
+            if (Math.Abs(dy) < 5)
+            {
+                carrying = true;
+                cycles += 2 + 3 + 2 + 4 + 2 + 5 + 4 + 4 + 4 + 2 + 2 + 4 + 4 + 4 + 4 + 4;
+            }
+            return cycles + resetTimer;
+        }
         private const int FacingWriteCycles = 6 + 4 + 2 + 5 + 6;      // JSR $F24B / $F2A6
         private const int FacingFromDirectionCycles = 6 + 4 + 2 + 2 + 2 + 2 + 3 + 4 + 2 + 3 + 5 + 6; // JSR $F808
 
@@ -398,9 +656,8 @@ namespace Darkwing.Core
         }
 
         /// <summary>$98EE heavy ceiling charger: init, the $4B hang ($999D), the $4A drop ($995E)
-        /// and the walk with its $F928 aggro test, all ending in the $9948 direction timer.
-        /// The frame-9 child throw ($9977) is not priced.</summary>
-        private static int Behavior1D(ObjectSystem.Slot target, PlayerCore player)
+        /// and the walk with its $F928 aggro test. The frame-9 throw returns at $9982.</summary>
+        private static int Behavior1D(ObjectSystem.Slot target, PlayerCore player, ActorEventTiming events)
         {
             int cycles = 4 + 2;
             bool initial = (target.StateLow & 15) == 0;
@@ -419,7 +676,18 @@ namespace Darkwing.Core
                 if (target.AnimFrame == 9)
                 {
                     cycles += 4 + 2 + Branch(0x9975, 0x9983, target.AnimTimer != 8);
-                    if (target.AnimTimer == 8) throw new NotSupportedException("9977 heavy charger throw");
+                    if (target.AnimTimer == 8)
+                    {
+                        if (events == null) throw new NotSupportedException("9979 charger throw sound");
+                        cycles += 2 + 6 + events.Enqueue(0x2B) + 6 + FaceApply(target, player) + 6;
+                        cycles += 6 + FindFreeSlot(player.Objects, out int free);
+                        if (free < 0) return cycles + 3 + 6 + 6;
+                        // $99D0 ADC $99FF,Y crosses into $9A01 for the left-facing child.
+                        int facingIndex = (short)(target.X - player.X) >= 0 ? 2 : 0;
+                        cycles += 2 + 3 + 4 + 5 + 2 + 2 + 4 + 2 + 4 + PageCross(0x99FF, facingIndex);
+                        cycles += 3 + 4 + 4 + 3 + 5 + 4 + 5 + 4 + 5 + 4 + 5;
+                        return cycles + 2 + 6 + AnimSeedSlotYCycles + 2 + 5 + 2 + 5 + 6 + 6;
+                    }
                 }
                 cycles += 4 + 2 + Branch(0x9988, 0x9948, target.AnimFrame != 0x0A);
                 if (target.AnimFrame == 0x0A)
@@ -463,8 +731,8 @@ namespace Darkwing.Core
         }
 
         /// <summary>$9ABE falling spike: init with its $8D2A roll, the phase-1 patrol (turn every
-        /// $31 frames via $F808) and the $FAAE projectile test, and the phase-2 anim swap. The
-        /// $9B6E drip spawn is not priced.</summary>
+        /// $31 frames via $F808), both $9B6E drip-spawn branches and their unconditional delay
+        /// re-roll, the $FAAE projectile test, and the phase-2 anim swap.</summary>
         private static int Behavior1E(ObjectSystem.Slot target, PlayerCore player)
         {
             int cycles = 4 + 2;
@@ -492,7 +760,22 @@ namespace Darkwing.Core
                 cycles += 2 + Branch(0x9B13, 0x9B2A, target.Flags == 0x10);
                 if (target.Flags == 0x10) return cycles + 6;
                 cycles += 4 + Branch(0x9B18, 0x9B6E, t490 == 0);
-                if (t490 == 0) throw new NotSupportedException("9B6E spike drip spawn");
+                if (t490 == 0)
+                {
+                    cycles += 6 + FindFreeSlot(player.Objects, out int slot)
+                        + Branch(0x9B71, 0x9BC2, slot < 0);
+                    if (slot >= 0)
+                    {
+                        // $9B73-$9BBF: copy direction, add the signed X offset, subtract two
+                        // from Y without propagating the borrow, then seed the drip through
+                        // $FA84 and initialize its behavior/state/velocities.
+                        cycles += 3 + 4 + 5 + 2 + 2 + 4 + 2 + 4 + 3 + 4 + 4 + 3 + 5 + 4 + 5
+                            + 4 + 2 + 2 + 5 + 4 + 5 + 2 + 6 + AnimSeedSlotYCycles
+                            + 2 + 5 + 2 + 5 + 2 + 5 + 2 + 5 + 2 + 5;
+                    }
+                    // $9BC2-$9BC8 always re-roll the delay, including the no-free-slot branch.
+                    return cycles + 6 + (3 + 3 + 3 + 2 + 2 + 4 + 6) + 5 + 6;
+                }
                 bool hit = false;
                 cycles += 7 + 6 + AtX(target, x, () => ActorTailTiming.ProjectileNoHit(player.Objects, target, out hit));
                 cycles += Branch(0x9B20, 0x9B2A, !hit);
@@ -567,6 +850,85 @@ namespace Darkwing.Core
             return cycles + (count == 1 ? 3 + ClearSlotCycles : 7 + 6);
         }
 
+        // $A09C: face the player, run the wait timer, then fire on the animation cue.
+        private static int RoamerCycles(ObjectSystem.Slot target, PlayerCore player)
+        {
+            const int PickWait = 6 + 3 + 3 + 3 + 2 + 2 + 4 + 6; // JSR $A153
+            bool initialize = (target.StateLow & 15) == 0;
+            int cycles = 4 + 2 + (initialize ? 2 + 7 + PickWait + 5 : 3);
+            cycles += 6 + FaceApply(target, player) + 4 + 2;
+            if (target.AnimNumber != 0x7B)
+            {
+                cycles += 2 + 2;
+                if (target.AnimNumber == 0x7C)
+                {
+                    cycles += 3 + 4 + 2;
+                    if (target.AnimTimer != 0x10) return cycles + Branch(0xA102, 0xA0CD, true) + 6;
+                    return cycles + 2 + 2 + SetAnimCycles + 6;
+                }
+                cycles += 2 + 4;
+                // All four initial waits at $A160 are nonzero.
+                bool reload = !initialize && target.T480 == 0;
+                return cycles + (reload ? 2 + 2 + SetAnimCycles + PickWait + 5 : 3) + 7 + 6;
+            }
+
+            cycles += 3 + 4 + 2;
+            int flags = (target.Flags & ~0x40) | (target.X < player.X ? 0x40 : 0);
+            if (flags == 0x50) cycles += 3;
+            else
+            {
+                cycles += 2 + 2;
+                if (flags == 0x10) cycles += 3;
+                else
+                {
+                    cycles += 2 + 4 + 2;
+                    if (target.AnimFrame == 6)
+                    {
+                        cycles += 2 + 4 + 2;
+                        if (target.AnimTimer != 4) return cycles + 3 + 6;
+                        return cycles + 2 + 6 + HorizontalShotSpawnCycles(player.Objects) + 6;
+                    }
+                    cycles += 3;
+                }
+            }
+            cycles += 4 + 2; // $A0EB
+            if (target.AnimFrame != 0x0A) return cycles + 3 + 6;
+            cycles += 2 + 4 + 2;
+            if (target.AnimTimer != 4) return cycles + 3 + 6;
+            return cycles + 2 + 2 + Branch(0xA0FB, 0xA106, true) + SetAnimCycles + 6;
+        }
+
+        // $B1D3: the door descends, releases a shot, waits, then moves toward the player.
+        private static int MiniDoorCycles(ObjectSystem.Slot target)
+        {
+            int state = target.StateLow & 15;
+            if (state == 0) throw new NotSupportedException("B1DA mini-door initialization");
+            int cycles = 4 + 2 + 3 + 4 + 2 + 2;
+            if (state == 2)
+                return cycles + 3 + 4 + (target.T480 == 0 ? 2 : 3) + 7 + 6; // $B242
+            cycles += 2 + 2;
+            if (state == 3)
+            {
+                if (target.T490 == 0) throw new NotSupportedException("B254 mini-door aim");
+                return cycles + 3 + 4 + 3 + 3 + Behavior0B(target);
+            }
+            cycles += 2 + 4 + 2;
+            if (target.AnimNumber != 0x6E)
+            {
+                int nextY = (byte)(target.Y + target.YVelInt + ((target.YFrac + target.YVelFrac) >> 8));
+                if (nextY >= 0xF0) nextY = (byte)(nextY + 0x10);
+                cycles += 2 + 6 + IntegrateYAdd(target) + 4 + 2;
+                return cycles + (nextY < 0x4C ? 3 : 2 + 2 + 3 + SetAnimCycles) + 6;
+            }
+            cycles += 3 + 4 + 2;
+            if (target.Flags == 0x50) return cycles + 3 + 6;
+            cycles += 2 + 2;
+            if (target.Flags == 0x10) return cycles + 3 + 6;
+            cycles += 2 + 4 + 2;
+            if (target.AnimFrame != 1) return cycles + 3 + 6;
+            throw new NotSupportedException("B231 mini-door shot spawn");
+        }
+
         private static readonly byte[] ShotDirections = { 0x01, 0x02, 0x08, 0x04, 0x09, 0x05, 0x0A, 0x06 };
 
         /// <summary>$8BDA straight shot: the $0580 direction picks the facing ($F24B/$F2A6) and the
@@ -594,6 +956,96 @@ namespace Darkwing.Core
         }
 
         /// <summary>$F919: |player Y − actor Y| low bytes.</summary>
+        // $A6B4: account for the same vertical mover and one-shot throw gate as BombFrog.
+        private static int BombFrogCycles(ObjectSystem.Slot target, PlayerCore player, ITileMap tiles,
+            ActorEventTiming events)
+        {
+            var motion = ActorMotion.From(target);
+            bool init = (target.StateLow & 15) == 0;
+            int cycles = 4 + 2 + (init ? 2 + 5 + 2 + 5 + 7 : 3) + 4;
+            if (init) { motion.YVelFrac = 0; motion.YVelInt = 4; }
+            if (target.T480 == 0)
+            {
+                cycles += 2 + 3 + 2; // $A6CB
+                cycles += (player.PressedThisFrame & 0x40) == 0 ? 3 : 2 + 2 + SetAnimCycles + 7 + 2 + 5;
+                return cycles + 6 + FaceApply(target, player) + 6;
+            }
+            cycles += 3 + 2 + 2 + 6 + ActorMotionTiming.MoveY(ref motion, player.GravityFrac, 0x28, 1, player, tiles, out bool landed);
+            if (landed)
+            {
+                if (events == null) throw new NotSupportedException("A6F7 frog landing sound");
+                cycles += 2 + 2 + 5 + 2 + 5 + 2 + 6 + events.Enqueue(0x33) + 7 + 2 + 3;
+            }
+            else
+            {
+                cycles += Branch(0xA6E9, 0xA701, true) + 4 + 2 + 2;
+                if ((motion.YVelInt & 0xFE) == 0xFE)
+                {
+                    cycles += 3 + 2 + SetAnimCycles + 4;
+                    if (target.T490 != 0) return cycles + 2 + 6;
+                    throw new NotSupportedException("A724 frog throw setup");
+                }
+                cycles += 2 + (motion.YVelInt < 0 ? 3 + 2 : 2 + 2 + 3);
+            }
+            return cycles + SetAnimCycles + 6 + FaceApply(target, player) + 6;
+        }
+
+        /// <summary>$A164: move the roller, then test contact at its new position.</summary>
+        private static int FlingerApproach(ObjectSystem.Slot target, PlayerCore player)
+        {
+            bool initialize = (target.StateLow & 15) == 0;
+            int cycles = 4 + 2 + Branch(0xA294, 0xA2AC, !initialize);
+            if (initialize) cycles += 5 + 2 + 5 + 2 + 5 + 7 + 4 + 5;
+            cycles += 3 + 2 + Branch(0xA2B0, 0xA2EB, player.State == 7);
+            if (player.State == 7) return cycles + 6;
+            if (player.State == 0x0B || target.T480 != 0) throw new NotSupportedException("A345/A301 flinger carry");
+            cycles += 3 + 2 + 3 + 4 + 2 + 6 + DistanceXBody(target, player, out byte dx);
+            cycles += 2 + Branch(0xA2C5, 0xA2EB, dx >= 12);
+            if (dx >= 12) return cycles + 6;
+            bool below = (byte)player.Y >= (byte)target.Y;
+            cycles += 6 + DistanceYBody(target, player, out byte dy) + Branch(0xA2CA, 0xA2EB, !below);
+            if (!below) return cycles + 6;
+            cycles += 2 + Branch(0xA2CE, 0xA2EB, dy >= 20);
+            if (dy >= 20) return cycles + 6;
+            cycles += 2 + Branch(0xA2D2, 0xA2EB, dy < 12);
+            if (dy < 12) return cycles + 6;
+            throw new NotSupportedException("A2D4 flinger grab");
+        }
+
+        private static int RollerCycles(ObjectSystem.Slot target, PlayerCore player, ITileMap tiles)
+        {
+            bool initialize = (target.StateLow & 15) == 0;
+            bool right = initialize || (target.Direction & 1) != 0;
+            int cycles = 4 + 2 + (initialize ? 2 + 5 + 2 + 5 + 2 + 5 + 7 : 3);
+            var motion = ActorMotion.From(target);
+            cycles += 2 + 4 + 2 + (right ? 2 : 3) + 2 + 6
+                + ActorMotionTiming.MoveX(ref motion, initialize ? (byte)0 : target.XVelInt,
+                    initialize ? (byte)0x80 : target.XVelFrac, !right, right ? 0x5C : 0x5F, 2, player, tiles, streamedCollision: true);
+            cycles += 3 + (motion.ProbeClass == 0 ? 3 : 2 + 4 + 2 + 5) + 4 + 4;
+            if ((target.Y >> 8) != (player.Y >> 8)) return cycles + 3 + 6;
+            int distanceYCycles = DistanceYBody(target, player, out byte dy);
+            cycles += 2 + 6 + distanceYCycles + 2;
+            if (dy >= 0x15) return cycles + 3 + 6;
+            cycles += 2 + 6 + DistanceXBody(motion.X, player, out byte dx) + 2;
+            if (dx >= 0x10) return cycles + 3 + 6;
+
+            // $A26A can change $50 before the caller tests the four carry states.
+            int state = player.State;
+            cycles += 2 + 6 + 3 + 2 + (state == 0x0E ? 2 : 3);
+            if (state == 0x0E) cycles += 6 + distanceYCycles + 2 + (dy < 0x10 ? 2 : 3);
+            if (state == 0x0E && dy < 0x10)
+            {
+                cycles += 2 + 3 + 6 + (2 + 4 + 2 + 4 + 6) + 2 + 5 + 6;
+                state = 1;
+            }
+            else cycles += 4 + (player.YVelInt < 0 ? 3 : 2 + 2 + 5) + 6;
+
+            int comparisons = state switch { 0x0E => 1, 0 => 2, 2 => 3, _ => 4 };
+            cycles += 3 + 4 * comparisons;
+            if (state is not (0x0E or 0 or 2 or 3)) return cycles + 6;
+            return cycles + 1 + player.RollerCarryCycles(right);
+        }
+
         private static int DistanceYBody(ObjectSystem.Slot target, PlayerCore player, out byte distance)
         {
             int delta = (byte)player.Y - (byte)target.Y;
@@ -698,6 +1150,24 @@ namespace Darkwing.Core
                     : 4 + 2 + 4 + 4 + 2 + 3 + 4 + 2 + (player.HitLadder == 1 ? 2 + 2 + 4 : 3) + 6;
                 return cycles + 2 + 6 + events.Enqueue(0x17) + 4 + 2 + 3 + repair;
             }
+            if (anim == 0x24 || anim == 0x25)
+            {
+                // $88D9 adds the pickup to the active meter only if $05C0 is set, then to $60/$61.
+                int units = anim == 0x24 ? 10 : 1;
+                cycles += 2 + 6 + events.Enqueue(0x17) + 4;
+                bool active = player.ActiveGasEnergyLo != 0;
+                cycles += Branch(0x88E1, 0x88E6, !active);
+                if (active)
+                {
+                    cycles += 6 + 4 + 3 + 4 + 2 + Branch(0x8969, 0x896F, units == 1) + 2 + 3;
+                    cycles += PositiveMeterAdd(player.ActiveGasEnergyHi, player.ActiveGasEnergyLo, units, true);
+                }
+                byte high = player.GasEnergyHi, low = player.GasEnergyLo;
+                cycles += 3 + Branch(0x88E8, 0x88F0, low != 0);
+                if (low == 0) { cycles += 2 + 3 + 3; high = low = 0x70; }
+                cycles += 4 + 2 + Branch(0x88F5, 0x88FB, units == 1) + 2 + 4;
+                return cycles + PositiveMeterAdd(high, low, units, false);
+            }
             if (anim >= 0x26 && anim <= 0x28)
             {
                 // $8865/$8889/$88AD: SFX $18, icon/bracket into $05BA/$05BC, $54, +10 saved meter
@@ -710,14 +1180,27 @@ namespace Darkwing.Core
             throw new NotSupportedException("8853 pickup anim " + anim.ToString("X2"));
         }
 
+        // $890B (zero page) and $8982 (absolute): add the units, carry at $7A, cap at $79/$79.
+        private static int PositiveMeterAdd(byte high, byte low, int units, bool active)
+        {
+            int access = active ? 4 : 3;
+            bool carryDigit = low + units >= 0x7A;
+            int cycles = 2 + 2 + 2 + 2 + 2 + access + 2 + (carryDigit ? 2 : 3);
+            if (carryDigit)
+            {
+                cycles += 2 + access + 2;
+                cycles += high == 0x79 ? 3 + 2 + 3 : 2 + (active ? 6 : 5);
+            }
+            return cycles + access + 6;
+        }
+
         /// <summary>$88FF with A=$0A: $61=0 starts the meter at $70/$70; ten units keep the low digit
         /// and raise $60, capped at $79/$79.</summary>
         private static int SavedMeterAddTen(byte high, byte low)
         {
             int cycles = 3 + (low != 0 ? 3 : 2 + 2 + 3 + 3);
-            if (low == 0) high = 0x70;
-            cycles += 2 + 2 + 2 + 2 + 2 + 2 + 3 + 2 + 2 + 2 + 3 + 2;
-            return cycles + (high == 0x79 ? 3 + 2 + 3 + 3 + 6 : 2 + 5 + 3 + 6);
+            if (low == 0) high = low = 0x70;
+            return cycles + 2 + PositiveMeterAdd(high, low, 10, false);
         }
 
         /// <summary>$8A59: unless every digit is 9, add <paramref name="units"/> to $05CC and carry
@@ -762,17 +1245,20 @@ namespace Darkwing.Core
 
         /// <summary>$F928: |player X − actor X| low byte, carry set when the player is right of it.</summary>
         private static int DistanceXBody(ObjectSystem.Slot target, PlayerCore player, out byte distance)
+            => DistanceXBody(target.X, player, out distance);
+
+        private static int DistanceXBody(int actorX, PlayerCore player, out byte distance)
         {
-            int delta = player.X - target.X;
+            int delta = player.X - actorX;
             distance = delta >= 0 ? (byte)delta : (byte)-(byte)delta;
             return 4 + 2 + 4 + 3 + 4 + 4 + 4 + (delta >= 0 ? 3 : 2 + 2 + 2 + 2) + 6;
         }
 
         private const int AnimRestartCycles = 2 + 5 + 5 + 6;          // $F869
-        private const int AnimSeedSlotYCycles = 5 + 2 + 5 + 5 + 2 + 5 + 2 + 5 + 6; // $FA84
+        internal const int AnimSeedSlotYCycles = 5 + 2 + 5 + 5 + 2 + 5 + 2 + 5 + 6; // $FA84
 
         /// <summary>$FA4C: first free slot from 15 down to 5; −1 when every slot is live.</summary>
-        private static int FindFreeSlot(ObjectSystem objects, out int slot, int alsoFree = -1)
+        internal static int FindFreeSlot(ObjectSystem objects, out int slot, int alsoFree = -1)
         {
             int cycles = 2;
             for (slot = 15; slot >= 5; slot--)
@@ -783,6 +1269,119 @@ namespace Darkwing.Core
             }
             slot = -1;
             return cycles + 2 + 6;
+        }
+
+        // $B2FC dispatches through the two five-byte tables in page $B3.
+        private static int HoverBomber(ObjectSystem.Slot bomber, PlayerCore player, ITileMap tiles)
+        {
+            const int dispatch = 4+2+2+4+3+4+3+5;
+            switch (bomber.StateLow & 15)
+            {
+                case 0:
+                    return dispatch + 2+5+7+2+5+2+5+6;
+                case 1:
+                    int cycles = dispatch + 4+2;
+                    if (bomber.Health<6) return cycles + 2+7+4+5+2+5+2+SetAnimCycles+6;
+                    cycles+=3+4+2;
+                    if (bomber.T490==2)
+                        return cycles+3+7+4+2+(bomber.T480==0x3B ? 2+2+5 : 3)+6;
+                    cycles+=2+4;
+                    if (bomber.T480!=0) return cycles+3+6+FaceApply(bomber,player)+7+6;
+                    // $B353 faces the player before the shot and $B361 does so again.
+                    return cycles+2+6+FaceApply(bomber,player)+6+TowerChild(player.Objects,4)
+                        +7+2+5+6+FaceApply(bomber,player)+7+6;
+                case 2:
+                    if (bomber.AnimFrame!=0x10) return dispatch+4+2+3+6;
+                    if (bomber.AnimTimer!=2) return dispatch+4+2+2+4+2+3+6;
+                    return dispatch+4+2+2+4+2+2+2+SetAnimCycles+4+5+7+6+FaceApply(bomber,player)+6;
+                case 3:
+                    var motion = ActorMotion.From(bomber);
+                    int walk = TowerGroundMotion(ref motion,bomber,player,tiles,out bool landed);
+                    walk += landed ? 2+3+2+(motion.ProbeClass<3 ? 3 : 2+4+2+5) : 3;
+                    return dispatch+walk+4+2+(bomber.Health>0 ? 3 : 2+2+SetAnimCycles+3*(2+5)+7)+6;
+                default:
+                    throw new NotSupportedException("$B3E6 bomber aimed hop");
+            }
+        }
+
+        private static int TowerChild(ObjectSystem objects, int fieldStores)
+        {
+            int cycles = 6 + FindFreeSlot(objects, out int slot);
+            if (slot<0) return cycles+3+6;
+            // $B434-$B462 copies the facing and both coordinates, then $FA84 seeds the slot.
+            return cycles+2 + 3+4+5+2+2+4+2+4+3+4+4+3+5+4+5+4+2+2+5+4+5
+                +2+6+AnimSeedSlotYCycles + fieldStores*(2+5)+6;
+        }
+
+        private static int Licker(ObjectSystem.Slot actor, PlayerCore player, ITileMap tiles)
+        {
+            bool initialize=(actor.StateLow&15)==0;
+            int cycles=4+2+(initialize ? 2+5+2+5+7 : 3)+4+2;
+            if (actor.AnimNumber==0x71)
+            {
+                cycles+=3+4+2;
+                if ((actor.StateLow&2)!=0) return cycles+3+2+5+2+SetAnimCycles+6;
+                cycles+=2+4+2;
+                if (actor.AnimFrame!=2) return cycles+3+6;
+                cycles+=2+4+2;
+                if (actor.AnimTimer!=4) return cycles+3+6;
+                return cycles+2+6+FaceApply(actor,player)+6+TowerChild(player.Objects,3)+7+6;
+            }
+            cycles+=2+2;
+            if (actor.AnimNumber!=0x74)
+            {
+                cycles+=2+6+DistanceXBody(actor,player,out byte dx)+2;
+                return cycles+(dx>=0x48 ? 3 : 2+2+SetAnimCycles)+6;
+            }
+            var motion=ActorMotion.From(actor);
+            cycles+=3+TowerGroundMotion(ref motion,actor,player,tiles,out bool landed,initialize);
+            if (!landed) return cycles+4+6; // $B4F6 BCC $B520 crosses the page
+            cycles+=2+3+2;
+            if (motion.ProbeClass<3) return cycles+4+2+5+6;
+            cycles+=2+7+4+2;
+            return cycles+(actor.T490==3 ? 3+4+2+5+2+5 : 2+2+5+2+5)+6;
+        }
+
+        // $B398 and $B4D7 save the floor result across their horizontal wall probe.
+        private static int TowerGroundMotion(ref ActorMotion motion, ObjectSystem.Slot actor, PlayerCore player, ITileMap tiles,
+            out bool landed, bool initialize = false)
+        {
+            bool left = (actor.Direction&1)==0;
+            int cycles=2+2+6+ActorMotionTiming.MoveY(ref motion,player.GravityFrac,6,2,player,tiles,out landed);
+            return cycles+3+2+4+2+(left ? 3 : 2+3)+2+6
+                +ActorMotionTiming.MoveX(ref motion,initialize ? (byte)1 : actor.XVelInt,initialize ? (byte)0 : actor.XVelFrac,
+                    left,left ? 3 : 0,2,player,tiles)+4;
+        }
+
+        private static int Lobber(ObjectSystem.Slot actor, PlayerCore player, ITileMap tiles, ActorEventTiming events)
+        {
+            int state = actor.StateLow&15;
+            bool initialize = state==0, left = (actor.Direction&1)==0;
+            int cycles = 4+2+(initialize ? 2+5+5+2+5+7 : 3)+4+2;
+            int hops = initialize ? 0 : actor.T480;
+            byte velocity = initialize ? (byte)1 : actor.XVelInt;
+            byte fraction = initialize ? (byte)0 : actor.XVelFrac;
+            var motion = ActorMotion.From(actor);
+            if (hops==3)
+            {
+                cycles += 3+4+2;
+                if ((state&2)==0)
+                {
+                    cycles+=2+7+4*(2+5);
+                    motion.YVelFrac=0x44; motion.YVelInt=3; velocity=0; fraction=0x80;
+                }
+                else cycles+=3;
+                return cycles+4+2+(left ? 3 : 2+3)+6+ActorMotionTiming.IntegrateX(ref motion,velocity,fraction,left)
+                    +3+ActorMotionTiming.IntegrateAndDecay(ref motion,player.GravityFrac);
+            }
+            cycles+=2+2+2+6+ActorMotionTiming.MoveY(ref motion,player.GravityFrac,6,2,player,tiles,out bool landed);
+            if (landed)
+            {
+                if (events==null) throw new NotSupportedException("$B5A7 lobber sound queue");
+                cycles+=2+4+2+4+5+4+5+2+6+events.Enqueue(0x34)+7;
+            }
+            else cycles+=3;
+            return cycles+4+2+(left ? 3 : 2)+3+ActorMotionTiming.IntegrateX(ref motion,velocity,fraction,left);
         }
 
         /// <summary>$9DBD turret: state 0 waits for |dx| &lt; $40, odd states face the player and hold
@@ -822,16 +1421,21 @@ namespace Darkwing.Core
                 if (target.AnimTimer != 4) return cycles + 6;
                 if (events == null) throw new NotSupportedException("9E27 turret shot queue owner absent");
                 cycles += 2 + 6 + events.Enqueue(0x29) + 6;
-                cycles += 6 + FindFreeSlot(player.Objects, out int slot) + Branch(0x9E3F, 0x9E84, slot < 0);
-                if (slot >= 0)
-                    cycles += 3 + 4 + 5 + 2 + 2 + 4 + 2 + 4 + 3 + 4 + 4 + 3 + 5 + 4 + 5
-                        + 4 + 2 + 2 + 5 + 4 + 5 + 2 + 6 + AnimSeedSlotYCycles + 2 + 5 + 2 + 5
-                        + 6 + (2 + 5 + 2 + 5 + 6);
-                return cycles + 6 + 6;
+                return cycles + HorizontalShotSpawnCycles(player.Objects) + 6;
             }
             cycles += 2 + Branch(0x9E1B, 0x9E2E, target.AnimFrame >= 0x17);
             if (target.AnimFrame < 0x17) return cycles + 6;
             return cycles + 2 + 5 + 2 + 5 + 7 + 6;
+        }
+
+        // $9E3C and $A10A use the same instruction sequence for the horizontal shot.
+        private static int HorizontalShotSpawnCycles(ObjectSystem objects)
+        {
+            int cycles = 6 + FindFreeSlot(objects, out int slot);
+            if (slot < 0) return cycles + 3 + 6;
+            return cycles + 2 + 3 + 4 + 5 + 2 + 2 + 4 + 2 + 4 + 3 + 4 + 4 + 3 + 5 + 4 + 5
+                + 4 + 2 + 2 + 5 + 4 + 5 + 2 + 6 + AnimSeedSlotYCycles + 2 + 5 + 2 + 5
+                + 6 + (2 + 5 + 2 + 5 + 6) + 6;
         }
 
         private static int Branch(int instruction, int target, bool taken)
@@ -886,6 +1490,32 @@ namespace Darkwing.Core
             int direction = 2 + 5 + 4 + 2 + 4 + 4 + 4 + (target.X < player.X ? 3 : 2 + 2 + 5) + 6;
             int flags = 4 + 2 + 2 + 2 + 2 + 3 + 4 + 2 + 3 + 5 + 6;
             return 6 + direction + 6 + flags + 6;
+        }
+
+        private static int ZipperCycles(ObjectSystem.Slot target)
+        {
+            bool initialize = (target.StateLow & 15) == 0;
+            int cycles = 4 + 2 + (initialize ? 2 + 5 + 2 + 5 + 7 + 2 + 5 + 2 + 5 : 3);
+            int wait = initialize ? 0x3C : target.T490;
+            int dash = initialize ? 0x28 : target.T480;
+            cycles += 4 + 2; // $A026 selects the dash animations
+            if (target.AnimNumber == 0x82) cycles += 3;
+            else
+            {
+                cycles += 2 + 2;
+                if (target.AnimNumber != 0x83)
+                    return cycles + 2 + 4 + (wait != 0 ? 3 + 7 : 2 + 2 + 6 + 23 + 2 + 5) + 6;
+                cycles += 3;
+            }
+            cycles += 4 + 2; // $A045 tests the pause phase
+            if ((target.StateLow & 2) != 0)
+                return cycles + 3 + 4 + (wait != 0 ? 3 + 7 : 2 + 2 + 5 + 2 + 6 + 23 + 7) + 6;
+            bool left = (target.Direction & 1) == 0;
+            cycles += 2 + 4 + 2 + (left ? 3 + 6 : 2 + 6 + 3)
+                + IntegrateXValues(target, left, initialize ? (byte)2 : target.XVelInt,
+                    initialize ? (byte)0 : target.XVelFrac) + 4;
+            if (dash == 0) return cycles + 2 + 4 + 2 + 5 + 2 + 5 + FacingFromDirectionCycles + 7 + 6;
+            return cycles + 3 + 7 + 4 + 2 + (dash == 0x11 ? 2 + 2 + 6 + 23 : 3) + 6;
         }
 
         private static int IntegrateX(ObjectSystem.Slot target, bool left)

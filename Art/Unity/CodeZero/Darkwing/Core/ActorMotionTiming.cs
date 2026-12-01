@@ -30,10 +30,10 @@ namespace Darkwing.Core
 
         /// <summary>$F200 (right, A=first point) or $F254 (left). Leaves the probe class ($10).</summary>
         public static int MoveX(ref ActorMotion motion, byte xVelInt, byte xVelFrac, bool left, int first, int countMinusOne,
-            PlayerCore player, ITileMap tiles)
+            PlayerCore player, ITileMap tiles, bool streamedCollision = false)
         {
             int cycles = 3 + 3 + 6 + IntegrateX(ref motion, xVelInt, xVelFrac, left) + 2 + 3;
-            var probe = new ActorProbeTiming(player, tiles);
+            var probe = new ActorProbeTiming(player, tiles, streamedCollision);
             cycles += 6 + probe.MeasureProbe(motion.X, motion.Y, first, countMinusOne + 1, out byte cls);
             motion.ProbeClass = cls;
             cycles += 3 + 2;
@@ -118,7 +118,7 @@ namespace Darkwing.Core
         }
 
         /// <summary>$F5A4: Y −= velocity (a negative velocity moves down), skipping rows $F0..$FF.</summary>
-        private static int IntegrateYDown(ref ActorMotion motion)
+        internal static int IntegrateYDown(ref ActorMotion motion)
         {
             int fraction = motion.YFrac - motion.YVelFrac;
             int low = ((motion.Y & 0xFF) - (byte)motion.YVelInt - (fraction < 0 ? 1 : 0)) & 0xFF;
@@ -143,8 +143,14 @@ namespace Darkwing.Core
             return 4 + 2 + 4 + 5 + 4 + 4 + 5 + (borrow ? 2 + 2 + 5 + 4 + 2 + 5 : 3) + 6;
         }
 
+        internal static int IntegrateAndDecay(ref ActorMotion motion, byte gravity)
+        {
+            int cycles = 4 + (motion.YVelInt >= 0 ? 3+6+IntegrateYUp(ref motion) : 2+6+IntegrateYDown(ref motion));
+            return cycles+3+Gravity(ref motion,gravity);
+        }
+
         /// <summary>$F5DA: velocity −= $99, clamped at $F8.00 when falling faster.</summary>
-        private static int Gravity(ref ActorMotion motion, byte gravity)
+        internal static int Gravity(ref ActorMotion motion, byte gravity)
         {
             int fraction = motion.YVelFrac - gravity;
             byte stored = (byte)((byte)motion.YVelInt - (fraction < 0 ? 1 : 0));
@@ -158,7 +164,7 @@ namespace Darkwing.Core
         }
 
         /// <summary>$EDD2: Y −= $07 & 15 (onto the tile top).</summary>
-        private static int SnapUp(ref ActorMotion motion, int nibble)
+        internal static int SnapUp(ref ActorMotion motion, int nibble)
         {
             int low = (motion.Y & 0xFF) - nibble;
             int page = motion.Y >> 8;

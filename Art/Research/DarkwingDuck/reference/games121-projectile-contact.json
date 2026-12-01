@@ -1,0 +1,54 @@
+{
+  "issue": "GAMES-121",
+  "date": "2026-11-29",
+  "base": "games120-bolt.json",
+  "scope": "Vertical-page projectile contact and the late NMI during the rail section of the second TAS mission.",
+  "original": {
+    "rom": "USA",
+    "input": "Art/Playthroughs/TAS-4739M/input.bin",
+    "frames": 7664,
+    "writes": "Art/Temp/GAMES-120/spawn-verified/writes.csv",
+    "writesSha256": "bb1b6cf210988c7b78ae79b15dbbd37a7d25dd1af2eff709e50600f5574d2f0b",
+    "observations": "Within input frame 7649, slot 13 spawns ($8180 writes behavior 0E at $04ED), dies ($8127 writes 05), then clears ($807F writes 00 at $04DD). Projectile Y=$03C1 and target Y=$02C4 share nearby low bytes. $FAF2 and $FB2A compare only these low bytes. $FB12-$FB22 retain the low magnitude of the signed-by-carry full X difference."
+  },
+  "initialExperimentBeforeTimingFix": {
+    "candidateSource": "Art/Temp/GAMES-121/candidate/EnemyDispatcher.cs",
+    "candidateSourceSha256": "7ecf0feabd4b3e9ea652c6a57b219ce85f789df991d3747356dc204e30ab5817",
+    "retainedMainSourceSha256": "f53ef2aa1b90ad2c7a09aff9f0c8be0c638221b544d0f5a25492d0b422e86037",
+    "change": "EnemyDispatcher.ProjectileOverlapHit: dx = Math.Abs(p.X - target.X) & 255, dy = Math.Abs((byte)p.Y - (byte)target.Y). The existing ActorTailTiming measures those same widths.",
+    "native": "Art/Temp/GAMES-121/final-tas/buffers.bin",
+    "result": "Slot 13 has behavior 05 and is free at 7650. At 7690 the hero remains in state 0B, matching Mesen and FCEUX. From world selection 857, hero X/Y/state match both until poll 8640 inclusive. At 8640 the Mesen RNG holds one poll, then at 8641 the hero differs. The bank-6 script cycle count is unavailable at that boundary.",
+    "section": "At poll 8722 the section loader's existing check rejects NMI inside $DE93-$E3ED. Remaining budget is 1032 cycles with 19 candidates. Placement anchor takes 524 cycles, spawn takes 2531. This partial recording is not an accepted standalone or a full TAS pass.",
+    "threeMissionBuffers": "The existing 77688-poll test completed with byte-identical buffers to GAMES-120."
+  },
+  "timing": {
+    "originalTrace": "Art/Temp/GAMES-121/mesen-bank6/checked-8619/phase.csv",
+    "originalTraceSha256": "4eee0e5f32be0d5819570a6515209753aaa69362e9550cc5e05f3cb5205c9dea",
+    "method": "Mesen USA from reset with the TAS buttons to 8619. Resumed the same input for a 48-frame instrumented trace. Local poll 1 is absolute 8620. Compared handler entry to $8027 on the same slot, excluding intervals interrupted by NMI.",
+    "bank6": "At 8620..8639, all 40 rail handle $906A measurements match. All 10 launched bolt $841C prices and all 39 supported heavy-enemy $8EA3 prices match. Pre-launch $14 and one heavy spawn at 8634 still lack prices. The dispatcher also measures the opened mission door in the bank-1 pass at $96C9.",
+    "lateFrame": "At 8639 the priced bank-6 pass is 6170 cycles and the body prefix is 13730. Execution spans the interrupt. RNG and player pose subsequently agree with Mesen through the end of this mission."
+  },
+  "release": {
+    "editor": "6000.6.10f1",
+    "buildId": "build_8d22fddfa220",
+    "exe": "Art/Build/GAMES-121-Unity6000.6.10f1/DarkwingDuck.exe",
+    "manifestSha256": "f555ec67c0f3216467cbc3154618c3b267a25dc1702d3361ba81681f6efdc273",
+    "coreAssemblySha256": "8df2e1cf2e4e94e0b7e9a7bef7c2f2eece2cdbae227d0b95bbe87b79b543159f",
+    "compileErrors": 0, "buildWarnings": 7, "packageFilesMatchingBuild": 751,
+    "suite": {"resultPassed":19, "strictPassed":8, "total":24, "errors":0, "mission1PassingContracts":18},
+    "tas": {
+      "inputs": 38650, "inputSha256":"f4c6593d11b5c21de5b651b3719acfa6c6435cb97374a901998471cb65bf9f79",
+      "nativeBuffersSha256":"9f3c5a662f694d2bb80e9559bae606e1374fd1b3a59fb4761816dc733622defe",
+      "clears":[6157,11556], "thirdWorldEntry":11594, "finalClears":2, "finalMask":5,
+      "heroMatchesBothFromWorldSelection":[857,12651],
+      "nextMismatch":"At 12651 the original Mesen RNG is still at its previous value. The position first differs at 12652 in Wolfduck's stage, and the health difference starts at 12726. FCEUX also has an isolated RNG difference at 7898.",
+      "playerVsNative":{"snapshots":49,"indexFrames":32,"differences":0}
+    },
+    "threeMissionRecording": {
+      "inputs":77688,"clearCounterPolls":[16786,41327,73824],"nextWorldEntry":74402,
+      "originalGameplayDiffsFrom8":0,"playerVsNative":{"snapshots":34,"indexFrames":22,"differences":0},
+      "originalPixelsAt40565":{"matching":57039,"total":61440}
+    },
+    "regression":"All 243602 records on the five earlier inputs are byte-identical to GAMES-120, including the three-mission recording."
+  }
+}

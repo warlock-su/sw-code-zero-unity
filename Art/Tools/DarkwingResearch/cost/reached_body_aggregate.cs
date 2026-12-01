@@ -14,6 +14,8 @@ public static class ReachedBodyAggregate
     static string LegacyReferenceDir;
     static string OutputRoot;
     static string RevisionOverride;
+    static bool CReferencePpu;
+    static long DiagnosticAnchorPoll = -1, DiagnosticAnchorCommit;
     static string Required(string path)
     {
         path = Path.GetFullPath(path, ProjectRoot);
@@ -40,10 +42,18 @@ public static class ReachedBodyAggregate
         for (int i = 0; i < args.Length; i++)
         {
             if (!args[i].StartsWith("--")) { rest.Add(args[i]); continue; }
-            if (args[i] is not ("--project-root" or "--session" or "--reference-dir" or "--legacy-reference-dir" or "--output-root" or "--revision"))
+            if (args[i] == "--c-reference-ppu") { CReferencePpu = true; continue; }
+            if (args[i] is not ("--project-root" or "--session" or "--reference-dir" or "--legacy-reference-dir" or "--output-root" or "--revision" or "--clock-anchor"))
                 throw new ArgumentException("Unknown option " + args[i]);
             if (i + 1 == args.Length || args[i + 1].StartsWith("--")) throw new ArgumentException("Missing value for " + args[i]);
             string key = args[i]; options.Add(key, args[++i]);
+        }
+        if (options.TryGetValue("--clock-anchor", out string anchor))
+        {
+            string[] pair = anchor.Split('=');
+            if (pair.Length != 2 || !long.TryParse(pair[0], out DiagnosticAnchorPoll)
+                || !long.TryParse(pair[1], out DiagnosticAnchorCommit) || DiagnosticAnchorPoll < 1)
+                throw new ArgumentException("--clock-anchor needs <poll>=<measured FF19 cycle>");
         }
         RevisionOverride = options.GetValueOrDefault("--revision");
         ProjectRoot = Path.GetFullPath(options.GetValueOrDefault("--project-root", ProjectRoot));
@@ -56,8 +66,8 @@ public static class ReachedBodyAggregate
         LegacyReferenceDir = Path.GetFullPath(options.GetValueOrDefault("--legacy-reference-dir", Path.Combine(ReferenceDir, "legacy-m1")), ProjectRoot);
         OutputRoot = Path.GetFullPath(options.GetValueOrDefault("--output-root", "Art/Temp/cost-harness"), ProjectRoot);
         if (rest.Count > 0 && mode == "m1") rest.RemoveAt(0);
-        else if (rest.Count > 0 && mode is not ("city" or "clock" or "census" or "slots" or "audiodiff" or "probe" or "state09" or "state09cases" or "cardrelease" or "ground00" or "airborne0b" or "ccea" or "dispatch" or "buffers" or "bufdiff" or "bufcontrols" or "paletteprofile"))
-            throw new ArgumentException("Modes: city, clock native|oracle, census, slots, audiodiff, probe, state09, state09cases, cardrelease, ground00, airborne0b, dispatch, buffers, bufdiff, bufcontrols, paletteprofile, m1 (legacy inputs missing)");
+        else if (rest.Count > 0 && mode is not ("city" or "clock" or "census" or "slots" or "audiodiff" or "sectionaudio" or "dialogaudio" or "eightdir" or "wolfthrow" or "shooter" or "carrier46" or "world3actors" or "probe" or "state09" or "state09cases" or "cardrelease" or "ground00" or "airborne0b" or "ccea" or "dispatch" or "buffers" or "retime" or "bufdiff" or "bufcontrols" or "paletteprofile"))
+            throw new ArgumentException("Modes: city, clock native|oracle, census, slots, audiodiff, sectionaudio, dialogaudio, eightdir, wolfthrow, shooter, carrier46, world3actors, probe, state09, state09cases, cardrelease, ground00, airborne0b, ccea, dispatch, buffers, retime, bufdiff, bufcontrols, paletteprofile, m1 (legacy inputs missing)");
         return rest.ToArray();
     }
     static byte[] Data(string name) => File.ReadAllBytes("Art/Unity/CodeZero/Darkwing/Data/" + name + ".bytes");
@@ -76,7 +86,15 @@ public static class ReachedBodyAggregate
         };
         game.Ppu.WriteRegister(0x2000, 0x90);
         game.Ppu.WriteRegister(0x2001, 0x1E);
-        return (game, new GameFlow(game, decoder));
+        var flow = new GameFlow(game, decoder);
+        if (CReferencePpu)
+        {
+            game.PhysicalFrames.OddFrameDotSkip = false;
+            game.PhysicalFrames.CReferencePolling = true;
+        }
+        if (DiagnosticAnchorPoll >= 0)
+            game.DiagnosticYieldCommit = poll => poll == DiagnosticAnchorPoll ? DiagnosticAnchorCommit : null;
+        return (game, flow);
     }
 
     /// <summary>$CA8C→$CABB minus the bank-1 script: depends only on the player's cell and grid.</summary>
@@ -93,6 +111,73 @@ public static class ReachedBodyAggregate
         }
     }
 
+    // Produce a new physical recording. Its consumers use only input.bin from cold boot.
+    static void Retime(string[] args)
+    {
+        bool traceCycles = args.Length == 6 && args[5] == "clock-cycles";
+        bool traceClock = args.Length == 6 && (args[5] == "clock" || traceCycles);
+        if ((args.Length != 5 && !traceClock) || !int.TryParse(args[1], out int first) ||
+            !int.TryParse(args[2], out int length) || first < 1 || first > length)
+            throw new ArgumentException("retime FIRST_PHYSICAL TOTAL_PHYSICAL FCEUX_LAG.csv OUT.csv [clock|clock-cycles] --session ORIGINAL");
+        if (DiagnosticAnchorPoll >= 0) throw new ArgumentException("Controller recordings require cold boot without an anchor");
+        byte[] buttons = File.ReadAllBytes(SessionFile("input.bin"));
+        string[] rows = File.ReadAllLines(Required(args[3]));
+        if (first > buttons.Length || rows.Length != buttons.Length + 1 || rows[0] != "frame,lagged,lagcount")
+            throw new InvalidDataException("The FCEUX lag table must cover the complete source recording");
+        var lagged = new bool[buttons.Length];
+        for (int i = 0; i < lagged.Length; i++)
+        {
+            string[] cells = rows[i + 1].Split(',');
+            if (cells.Length != 3 || !int.TryParse(cells[0], out int frame) || frame != i + 1 ||
+                (cells[1] != "1" && cells[1] != "0"))
+                throw new InvalidDataException("Invalid FCEUX lag record for frame " + (i + 1));
+            lagged[i] = cells[1] == "1";
+        }
+        string output = Output(args[4]);
+        string directory = Path.ChangeExtension(output, null);
+        if (Directory.Exists(directory)) throw new IOException("Output session exists: " + directory);
+        Directory.CreateDirectory(directory);
+        var (game, flow) = NewGame();
+        using var pad = File.Open(Path.Combine(directory, "input.bin"), FileMode.CreateNew, FileAccess.Write);
+        using var states = new StreamWriter(new FileStream(output, FileMode.CreateNew, FileAccess.Write));
+        states.WriteLine("physical,source,buttons,read,world,cleared,mask,x,y" +
+            (traceClock ? ",nmiBefore,clockAfter,clockReason,bodyPrefixReason" : "") +
+            (traceCycles ? ",playerCycles,prefixCycles,tailCycles,deadlineMin,deadlineMax,commitMin,commitMax,phaseCount,cardBodyCycles,pubEven,pubOdd,audioCycles" : ""));
+        int source = 0;
+        for (int physical = 1; physical <= length; physical++)
+        {
+            if (physical >= first)
+                while (source < buttons.Length && lagged[source]) source++;
+            byte button = source < buttons.Length ? buttons[source] : (byte)0;
+            long before = game.InputPollCount;
+            var world = flow.World;
+            string pre = $"{world.CurrentWorld},{world.CompletedCount},{world.CompletedMask},{game.Player.X},{game.Player.Y}";
+            byte nmiBefore = game.NmiCounter;
+            pad.WriteByte(button);
+            game.AdvanceFrame(NesButtons.FromByte(button));
+            bool read = game.InputPollCount != before;
+            states.Write($"{physical},{(source < buttons.Length ? source + 1 : 0)},{button},{(read ? 1 : 0)},{pre}");
+            if (traceClock)
+            {
+                string reason = game.Clock.Stage == MissionClock.Phase.Unsupported ? game.Clock.Unsupported : "";
+                reason = (reason ?? "").Replace("\"", "\"\"");
+                string prefix = game.LastClockBodyPrefixUnsupported ?? "";
+                if (prefix == "CAFC player") prefix += ": " + game.Player.PlayerDispatchTimingUnsupported;
+                prefix = prefix.Replace("\"", "\"\"");
+                states.Write($",{nmiBefore},{game.Clock.Stage},\"{reason}\",\"{prefix}\"");
+                if (traceCycles)
+                {
+                    var clock = game.Clock;
+                    states.Write($",{game.Player.LastPlayerDispatchCycles},{game.LastClockBodyPrefixCycles},{game.MissionTail?.Cycles ?? -1}");
+                    states.Write($",{clock.MinDeadline},{clock.MaxDeadline},{clock.FirstCommit},{clock.LastCommit},{clock.Candidates}");
+                    states.Write($",{game.LastClockCardBodyCycles},{game.LastClockPublicationEven},{game.LastClockPublicationOdd},{(game.NmiAudioTimingSupported ? game.LastNmiAudioServiceCycles : -1)}");
+                }
+            }
+            states.WriteLine();
+            if (source < buttons.Length && (physical < first || read)) source++;
+        }
+    }
+
     static void Run(string[] args)
     {
         args = Configure(args);
@@ -106,12 +191,20 @@ public static class ReachedBodyAggregate
         if (args.Length > 0 && args[0] == "ccea") { Ccea(args); return; }
         if (args.Length > 0 && args[0] == "dispatch") { Dispatch(args); return; }
         if (args.Length > 0 && args[0] == "buffers") { Buffers(args); return; }
+        if (args.Length > 0 && args[0] == "retime") { Retime(args); return; }
         if (args.Length > 0 && args[0] == "bufdiff") { BufferDiff(args); return; }
         if (args.Length > 0 && args[0] == "bufcontrols") { BufferControls(args); return; }
         if (args.Length > 0 && args[0] == "paletteprofile") { PaletteProfile(args); return; }
         if (args.Length > 0 && args[0] == "census") { Census(args); return; }
         if (args.Length > 0 && args[0] == "slots") { Slots(args); return; }
         if (args.Length > 0 && args[0] == "audiodiff") { AudioDiff(args); return; }
+        if (args.Length > 0 && args[0] == "sectionaudio") { SectionAudioContract(); return; }
+        if (args.Length > 0 && args[0] == "dialogaudio") { DialogAudioContract(); return; }
+        if (args.Length > 0 && args[0] == "eightdir") { EightDirContract(); return; }
+        if (args.Length > 0 && args[0] == "wolfthrow") { WolfThrowContract(); return; }
+        if (args.Length > 0 && args[0] == "shooter") { ShooterContract(); return; }
+        if (args.Length > 0 && args[0] == "carrier46") { Carrier46Contract(); return; }
+        if (args.Length > 0 && args[0] == "world3actors") { World3ActorsContract(); return; }
         if (args.Length > 0 && args[0] == "probe") { ProbeAt(args); return; }
         var (game, flow) = NewGame();
         byte[] input = File.ReadAllBytes(SessionFile("input.bin"));
@@ -268,10 +361,11 @@ public static class ReachedBodyAggregate
     {
         var p = game.Player;
         ram[0x50]=p.State;ram[0x51]=p.StateTimer;ram[0x95]=game.FrameParity;
+        ram[0x9A]=(byte)(game.MissionPublicationBlocked ? 1 : 0);
         ram[0x14]=game.PressedP1;ram[0x16]=game.HeldP1;
         ram[0x52]=p.DirBits;ram[0x56]=p.AirSubState;ram[0x7C]=p.InvulnFrames;
         ram[0x53]=p.WeaponActive;ram[0x54]=p.WeaponSelected;ram[0x5F]=p.GasActive;
-        ram[0x60]=p.GasEnergyHi;ram[0x61]=p.GasEnergyLo;ram[0x98]=p.GasToggle;
+        ram[0x60]=p.GasEnergyHi;ram[0x61]=p.GasEnergyLo;ram[0x63]=p.SteelbeakReleased;ram[0x98]=p.GasToggle;
         ram[0x9B]=p.DeathSoundGate;
         ram[0x3B]=p.IntroHoldFlag;ram[0xED]=BossBehaviors.InvulnTimer;ram[0xEE]=BossBehaviors.DamageAccum;
         ram[0xEF]=(byte)BossBehaviors.ProjectileSlot;
@@ -285,6 +379,9 @@ public static class ReachedBodyAggregate
         ram[0x1F]=p.ColsToStream;ram[0x28]=p.LastRedrawScroll;ram[0x20]=p.PrevScrollMode;
         ram[0x2B]=p.ScrollState;ram[0x2F]=p.ScrollMode;
         ram[0x6D]=p.CheckpointId;ram[0x5B]=p.PendingEvent;
+        ram[0x66]=p.PendingMissionFlag;ram[0x9C]=p.BonusReturnSection;
+        ram[0x70]=game.Objects.CursorFwd;ram[0x71]=game.Objects.CursorRev;
+        p.BonusHudParts.CopyTo(ram, 0x5E8);
         for(int i=0;i<16;i++)
         {
             var s=game.Objects.Slots[i];
@@ -759,7 +856,7 @@ public static class ReachedBodyAggregate
         string output = Output(args.Length > 2 ? args[2] : Path.Combine(OutputRoot, "ground00_gate.csv"));
         int wantedBoundary = args.Length > 3 ? int.Parse(args[3]) : -1;
         var route = new List<(int poll, byte held, byte pressed, int source, int preCbe1, long oracle)>();
-        var shapes = new List<(int poll, string name, byte held, byte pressed, int source, string branch)>();
+        var shapes = new List<(int poll, string name, byte held, byte pressed, int source, string branch, byte? animation)>();
         var declaredPolls = new List<int>();
         int comparatorControls = 0, comparatorRejects = 0;
         using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(banked)))
@@ -787,7 +884,8 @@ public static class ReachedBodyAggregate
                 shapes.Add((control.GetProperty("poll").GetInt32(), name,
                     Convert.ToByte(control.GetProperty("held").GetString(), 16),
                     Convert.ToByte(control.GetProperty("pressed").GetString(), 16),
-                    control.GetProperty("source").GetInt32(), control.GetProperty("branch").GetString()));
+                    control.GetProperty("source").GetInt32(), control.GetProperty("branch").GetString(),
+                    control.TryGetProperty("animation", out var pose) ? pose.GetByte() : null));
             }
             var summary = doc.RootElement.GetProperty("summary");
             if (summary.GetProperty("verdict").GetString() != "PASS" || summary.GetProperty("controls_failed").GetInt32() != 0)
@@ -808,9 +906,10 @@ public static class ReachedBodyAggregate
             ["down, A held"] = "$16&80 is not read before the $CC44 return; route never carried it",
             ["down+select/start"] = "upper $16 nibble is not read before the $CC44 return",
             ["idle"] = "unchanged $CBEF neighbour of the new branch",
+            ["up"] = "$CBDD takes #08 to $CC3A: set the cape pose and state 3",
+            ["crouch from shot pose"] = "$CDD5 shot-pose handling precedes the $CC44 crouch",
         };
         var refuseWhy = new Dictionary<string, string> {
-            ["up"] = "$CBDD takes #08 to $CC3A: look-up state, price not derived here",
             ["up+down"] = "$16&0F=$0C is neither $CC3A nor $CC44: not derived with Down",
             ["down+right"] = "$CBCE direction≠0 walks $CC53: $05 is not the derived crouch slice",
             ["down+left"] = "$CBCE direction≠0 walks $CC53: $06 is not the derived crouch slice",
@@ -836,7 +935,7 @@ public static class ReachedBodyAggregate
         int clockBeforeOk = 0, clockBeforeAll = 0;
         int routePricedOk = 0, routePricedAll = 0;
         var blocked = new List<string>();
-        const int guardsPerPoll = 4;
+        const int guardsPerPoll = 2; // invalid state and inactive player; shot poses have banked prices
         int boundary = -1; string boundaryReason = null;
         string Snapshot(PlayerCore p) { var s = p.Objects.Slots[0];
             return $"{p.State:X2};{p.Flags:X2};{p.X:X4};{p.Y:X4};{p.YFrac:X2};{p.YVelInt:X2};{p.YVelFrac:X2};{s.Active};{s.AnimNumber:X2};{s.AnimFrame};{s.AnimTimer}"; }
@@ -896,15 +995,17 @@ public static class ReachedBodyAggregate
                 }
                 Control("state01", "CB8B state outside00 slice", () => player.State = 0x01);
                 Control("inactive", "CAFC inactive player", () => player.Objects.Slots[0].Active = false);
-                Control("pose0E", "CDD5 ground shot-air pose", () => player.Objects.Slots[0].AnimNumber = 0x0E);
-                Control("pose0F", "CDD5 ground shot-air pose", () => player.Objects.Slots[0].AnimNumber = 0x0F);
                 if (shapesByPoll.TryGetValue(poll, out var batch))
                     foreach (var shape in batch)
                     {
                         bool mustRefuse = refuseWhy.TryGetValue(shape.name, out string whyRefuse);
                         if (!mustRefuse && !acceptWhy.ContainsKey(shape.name))
                             throw new Exception("Input shape " + shape.name + " has no declared expectation");
+                        var slot = player.Objects.Slots[0];
+                        byte savedAnimation = slot.AnimNumber;
+                        if (shape.animation.HasValue) slot.AnimNumber = shape.animation.Value;
                         bool got = player.TryMeasureGround00WithQueueCycles(shape.held, shape.pressed, true, out int priced, out string unsupported);
+                        slot.AnimNumber = savedAnimation;
                         synthAll++;
                         // A refusal only counts when it comes from the guard under test: a refusal by an
                         // unrelated slice check would otherwise pass the control for the wrong reason.
@@ -1807,36 +1908,78 @@ public static class ReachedBodyAggregate
     /// and the record carries zero-page audio state, not synthesised PCM.</summary>
     static void Buffers(string[] args)
     {
-        int frames = args.Length > 1 ? int.Parse(args[1]) : throw new ArgumentException("buffers needs <frames> <out.csv>");
+        if (args.Length < 2) throw new ArgumentException("buffers needs FRAMES or FIRST..LAST and OUT.csv");
+        var bounds = args[1].Split("..", StringSplitOptions.None);
+        bool slice = bounds.Length == 2;
+        int first = slice ? int.Parse(bounds[0]) : 1;
+        int last = int.Parse(bounds[^1]);
+        if (bounds.Length > 2 || first < 1 || last < first) throw new ArgumentException("Invalid buffer poll range");
+        int frames = last - first + 1;
         string output = Output(args.Length > 2 ? args[2] : Path.Combine(OutputRoot, "buffers_column.csv"));
         // Optional sparse framebuffer samples verify an identified Player build against this Core.
         // These are native 256x240 NES palette indices, captured at the same pre-input boundary.
         var captures = args.Length > 3 ? args[3].Split(',').Select(int.Parse).ToHashSet() : new HashSet<int>();
-        if (captures.Any(poll => poll < 1 || poll > frames)) throw new ArgumentException("Capture poll outside input");
+        if (captures.Any(poll => poll < first || poll > last)) throw new ArgumentException("Capture poll outside export range");
         var (game, flow) = NewGame();
         byte[] input = File.ReadAllBytes(SessionFile("input.bin"));
-        if (input.Length != frames) throw new Exception("Session input is " + input.Length + " bytes, requested " + frames + " frames");
+        if (slice ? input.Length < last : input.Length != frames)
+            throw new ArgumentException("Session input is " + input.Length + " bytes, requested " + args[1]);
         string inputSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)).ToLowerInvariant();
         string directory = Path.ChangeExtension(output, null);
         if (Directory.Exists(directory)) throw new IOException("Buffer directory exists; use a new output path: " + directory);
         Directory.CreateDirectory(directory);
         string records = Path.Combine(directory, "buffers.bin");
+        bool captureCollision = args.Length > 4 && args[4] == "collision-window";
+        bool captureFrames = args.Length > 4 && args[4] == "frame-stream";
+        using var indexedFile = captureFrames ? File.Create(Path.Combine(directory, "frames.indices.gz")) : null;
+        using var indexed = captureFrames ? new System.IO.Compression.GZipStream(indexedFile,
+            System.IO.Compression.CompressionLevel.Fastest) : null;
+        using var pictures = captureFrames ? new BinaryWriter(indexed) : null;
+        if (pictures != null)
+        {
+            pictures.Write("DWIX1"u8);
+            pictures.Write(first);
+            pictures.Write(last);
+        }
+        using var collision = captureCollision ? File.Create(Path.Combine(directory, "collision.bin")) : null;
+        using var flowState = args.Length > 4 && args[4] == "flow-state"
+            ? new StreamWriter(Path.Combine(directory, "flow.csv")) : null;
+        flowState?.WriteLine("poll,completedFlag,lastSoundId,controllerReads");
+        using var vram = args.Length > 4 && args[4] == "vram-queue"
+            ? File.Create(Path.Combine(directory, "vram-queue.bin")) : null;
+        byte[] emptyWindow = captureCollision ? new byte[256] : null;
         using (var file = new BinaryWriter(File.Create(records)))
         {
             var ram = new byte[2048];
-            for (int poll = 1; poll <= frames; poll++)
+            for (int poll = 1; poll <= last; poll++)
             {
-                WriteStandRecord(game, flow, ram, file);
-                if (captures.Contains(poll)) File.WriteAllBytes(Path.Combine(directory, "frame_" + poll + ".indices"), game.Framebuffer);
+                if (poll >= first)
+                {
+                    WriteStandRecord(game, flow, ram, file);
+                    flowState?.WriteLine($"{poll},{flow.World.GameCompletedFlag},{game.AudioLastId},{game.InputPollCount}");
+                    if (vram != null)
+                    {
+                        var queue = game.NativeVram;
+                        vram.WriteByte(queue.Pending);
+                        vram.WriteByte(queue.TilesAwaitingPublication ? (byte)1 : (byte)0);
+                        vram.Write(queue.Bytes);
+                        vram.Write(queue.Attributes);
+                    }
+                    if (collision != null)
+                        collision.Write(game.TileMap == null ? emptyWindow.AsSpan() : game.TileMap.CollisionWindow);
+                    if (pictures != null) pictures.Write(game.Framebuffer);
+                    if (captures.Contains(poll)) File.WriteAllBytes(Path.Combine(directory, "frame_" + poll + ".indices"), game.Framebuffer);
+                }
                 game.AdvanceFrame(NesButtons.FromByte(input[poll - 1]));
             }
         }
         long bytes = new FileInfo(records).Length;
         if (bytes != (long)frames * 4384) throw new Exception("Record size " + bytes + " != frames*4384");
-        string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(records))).ToLowerInvariant();
+        using var contents = File.OpenRead(records);
+        string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(contents)).ToLowerInvariant();
         using var rows = new StreamWriter(output);
-        rows.WriteLine("frames,recordBytes,bytes,sha256,inputSha256,input,revision");
-        rows.WriteLine(string.Join(",", frames, 4384, bytes, sha, inputSha, Safe(Session), Safe(Revision())));
+        rows.WriteLine("frames,recordBytes,bytes,sha256,inputSha256,input,revision" + (slice ? ",firstPoll,lastPoll" : ""));
+        rows.WriteLine(string.Join(",", frames, 4384, bytes, sha, inputSha, Safe(Session), Safe(Revision())) + (slice ? $",{first},{last}" : ""));
         Console.WriteLine("buffers " + records + " frames=" + frames + " bytes=" + bytes + " sha256=" + sha);
     }
 
@@ -2375,7 +2518,9 @@ public static class ReachedBodyAggregate
         var (game, flow) = NewGame();
         byte[] input = File.ReadAllBytes(SessionFile("input.bin"));
         using var rows = new StreamWriter(output);
-        rows.WriteLine("poll,slot,behavior,state,active,envelope,behaviorCycles,post,why,playerState,bank6Total,dir,yvel,anim,frame,timer");
+        bool includeClock = args.Length > 4 && args[4] == "clock";
+        string clockColumns = includeClock ? ",prefixCycles,prefixWhy,clockPhase,clockWhy,firstCommit,lastCommit,minDeadline,maxDeadline,tailCycles,threshold,pubEven,pubOdd,audioCycles,zoneCallCycles,bank1Total,bank1Why,bank1SlotCycles" : "";
+        rows.WriteLine("poll,slot,behavior,state,active,envelope,behaviorCycles,post,why,playerState,bank6Total,dir,yvel,anim,frame,timer" + clockColumns);
         var before = new (byte behavior, byte state, bool active, byte dir, sbyte yvel, byte anim, byte frame, byte timer)[16];
         for (int poll = 1; poll <= last; poll++)
         {
@@ -2389,36 +2534,60 @@ public static class ReachedBodyAggregate
             game.AdvanceFrame(NesButtons.FromByte(input[poll - 1]));
             if (poll < first || game.Enemies == null || game.LastMissionHeadCycles < 0) continue;
             var e = game.Enemies;
+            string clockValues = includeClock ? "," + string.Join(",", game.LastClockBodyPrefixCycles,
+                (game.LastClockBodyPrefixUnsupported ?? "").Replace(',', ';'), game.Clock.Stage,
+                (game.Clock.Unsupported ?? "").Replace(',', ';'), game.Clock.FirstCommit, game.Clock.LastCommit,
+                game.Clock.MinDeadline, game.Clock.MaxDeadline, game.MissionTail?.Cycles ?? -1,
+                game.PhysicalFrames.PollNmiThreshold, game.LastClockPublicationEven, game.LastClockPublicationOdd,
+                game.NmiAudioTimingSupported ? game.LastNmiAudioServiceCycles : -1, game.LastZoneServiceCycles,
+                e.LastBank1ScriptCycles, (e.Bank1TimingUnsupported ?? "").Replace(',', ';')) : "";
             for (int slot = 1; slot < 16; slot++)
                 rows.WriteLine(string.Join(",", poll, slot, before[slot].behavior.ToString("X2"), before[slot].state.ToString("X2"),
                     before[slot].active ? 1 : 0, e.Bank6EnvelopeCycles[slot], e.Bank6BehaviorCycles[slot], e.Bank6PostCycles[slot],
                     (e.Bank6SlotUnsupported[slot] ?? "").Replace(',', ';'), playerState.ToString("X2"), e.LastBank6ScriptCycles,
-                    before[slot].dir.ToString("X2"), before[slot].yvel, before[slot].anim.ToString("X2"), before[slot].frame.ToString("X2"), before[slot].timer));
+                    before[slot].dir.ToString("X2"), before[slot].yvel, before[slot].anim.ToString("X2"), before[slot].frame.ToString("X2"), before[slot].timer) + clockValues
+                    + (includeClock ? "," + e.Bank1SlotCycles[slot] : ""));
         }
         Console.WriteLine("slots written " + output);
     }
 
-    /// <summary>Native vs original persistent audio fields ($C0,$C7-$E3,$0700-$077F) around a window.</summary>
+    /// <summary>Native vs original persistent audio fields ($C0,$C7-$E3,$0700-$077F) around a window.
+    /// Optional arguments select an external C RAM oracle and its 2048-byte record stride; the default
+    /// remains the session's 4384-byte replay1 records. C/native values are printed in that order.</summary>
     static void AudioDiff(string[] args)
     {
         int first = int.Parse(args[1]), last = int.Parse(args[2]);
+        string originalPath = args.Length > 3 ? Path.GetFullPath(args[3]) : SessionFile("replay1/buffers.bin");
+        int originalStride = args.Length > 4 ? int.Parse(args[4]) : 4384;
+        if (originalStride is not (2048 or 4384)) throw new ArgumentException("Audio reference stride must be 2048 or 4384");
+        long referenceBytes = new FileInfo(originalPath).Length;
+        if (referenceBytes < (long)last * originalStride) throw new ArgumentException("Truncated audio reference");
         var (game, flow) = NewGame();
         byte[] input = File.ReadAllBytes(SessionFile("input.bin"));
         var audioType = game.Audio.GetType();
         var addresses = new List<int> { 0xC0 }; for (int a = 0xC7; a <= 0xD8; a++) addresses.Add(a);
         var fields = addresses.ToDictionary(a => a, a => audioType.GetField("_" + a.ToString("x2"), BindingFlags.Instance | BindingFlags.NonPublic));
         var page7 = (byte[])audioType.GetField("_p7", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game.Audio);
-        var queue = (byte[])typeof(DarkwingGame).GetField("_audioQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
-        using var original = File.OpenRead(SessionFile("replay1/buffers.bin"));
+        var gameType = typeof(DarkwingGame);
+        var queue = (byte[])gameType.GetField("_audioQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
+        var lastId = gameType.GetField("_audioLastId", BindingFlags.Instance | BindingFlags.NonPublic);
+        var queueWrite = gameType.GetField("_audioWrite", BindingFlags.Instance | BindingFlags.NonPublic);
+        var queueRead = gameType.GetField("_audioRead", BindingFlags.Instance | BindingFlags.NonPublic);
+        using var original = File.OpenRead(originalPath);
         var ram = new byte[2048];
         for (int poll = 1; poll <= last; poll++)
         {
             if (poll >= first)
             {
-                original.Position = (poll - 1L) * 4384; original.ReadExactly(ram);
+                original.Position = (poll - 1L) * originalStride; original.ReadExactly(ram);
                 var diffs = new List<string>();
                 foreach (int a in addresses) { byte n = (byte)fields[a].GetValue(game.Audio); if (n != ram[a]) diffs.Add($"{a:X2}:{ram[a]:X2}/{n:X2}"); }
                 for (int i = 0; i < 128; i++) if (page7[i] != ram[0x700 + i]) diffs.Add($"{0x700 + i:X3}:{ram[0x700 + i]:X2}/{page7[i]:X2}");
+                byte nativeLastId = (byte)lastId.GetValue(game);
+                if (nativeLastId != ram[0xD9]) diffs.Add($"D9:{ram[0xD9]:X2}/{nativeLastId:X2}");
+                int nativeWrite = (int)queueWrite.GetValue(game), nativeRead = (int)queueRead.GetValue(game);
+                if (nativeWrite != ram[0xDA]) diffs.Add($"DA:{ram[0xDA]:X2}/{nativeWrite:X2}");
+                if (nativeRead != ram[0xDB]) diffs.Add($"DB:{ram[0xDB]:X2}/{nativeRead:X2}");
                 for (int i = 0; i < 8; i++) if (queue[i] != ram[0xDC + i]) diffs.Add($"q{i}:{ram[0xDC + i]:X2}/{queue[i]:X2}");
                 Console.WriteLine(poll + " " + string.Join(" ", diffs));
             }
@@ -2426,34 +2595,477 @@ public static class ReachedBodyAggregate
         }
     }
 
+    /// <summary>Two reached candidates on opposite sides of $FF70 retain their own NMI price.
+    /// Equal even/odd publication prices isolate the ROM-derived deferred-path premium of 38.</summary>
+    static void SectionClockContract()
+    {
+        var frames = new PhysicalFrameClock(11997, 0) { CReferencePolling = true }; // poll threshold=1000
+        var clock = new SectionLoadClock(frames);
+        var prelude = new ResetResidentTiming.BodyWork(0, true, -1, 0xDE86, 0, 0xB4);
+        if (!clock.Begin(new long[] { 981, 982 }, prelude) || clock.Candidates != 2)
+            throw new Exception("section clock must retain both entry candidates");
+        clock.AdvanceCandidate(0, 5, 0xFF5B, 0xFF59);
+        clock.AdvanceCandidate(0, 3, 0xFF72, 0xFF70);
+        clock.AdvanceCandidate(0, 3, 0xFF74, 0xFF72);
+        clock.AdvanceCandidate(0, 2, 0xFF76, 0xFF74);
+        clock.AdvanceCandidate(0, 6, 0xEA4E, 0xFF76);
+        clock.AdvanceCandidate(1, 5, 0xFF5B, 0xFF59);
+        clock.AdvanceCandidate(1, 4, 0xFF5E, 0xFF5B);
+        clock.AdvanceCandidate(1, 2, 0xFF5F, 0xFF5E);
+        clock.AdvanceCandidate(1, 4, 0xFF62, 0xFF5F);
+        clock.AdvanceCandidate(1, 2, 0xFF63, 0xFF62);
+        clock.AdvanceCandidate(1, 4, 0xFF66, 0xFF63);
+        long expectedDelta = clock.CandidateCycle(1) - clock.CandidateCycle(0) + 38;
+        if (!clock.BeginNmi(0, 0) || !clock.CanonicalImmediateNmiAudio)
+            throw new Exception("split bank states must admit a common immediate NMI audio evaluation");
+        if (!clock.CompleteNmi(100) || clock.CandidateCycle(1) - clock.CandidateCycle(0) != expectedDelta)
+            throw new Exception("deferred NMI plus $FF74…$FF76 must cost exactly 38 extra cycles");
+        clock.AdvanceCandidate(1, 2, 0xFF67, 0xFF66);
+        clock.AdvanceCandidate(1, 4, 0xFF6A, 0xFF67);
+        clock.AdvanceCandidate(1, 2, 0xFF6B, 0xFF6A);
+        clock.AdvanceCandidate(1, 4, 0xFF6E, 0xFF6B);
+        clock.AdvanceCandidate(1, 2, 0xFF70, 0xFF6E);
+        clock.AdvanceCandidate(1, 3, 0xFF72, 0xFF70);
+        clock.AdvanceCandidate(1, 3, 0xFF74, 0xFF72);
+        clock.AdvanceCandidate(1, 2, 0xFF76, 0xFF74);
+        clock.AdvanceCandidate(1, 6, 0xEA4E, 0xFF76);
+        frames.CompleteFrame(false);
+        if (!clock.Complete(0)) throw new Exception("canonical deferred tail did not rejoin at $FF76: " + clock.Unsupported);
+        Console.WriteLine("sectionclock PASS 4/4: split candidates retained; deferred path delta=38; rejoin=$FF76");
+    }
+
+    /// <summary>$E3BA/$E3BF: a section load owns exactly one ROM-selected audio task.</summary>
+    static void SectionAudioContract()
+    {
+        var (game, flow) = NewGame();
+        var queue = (byte[])typeof(DarkwingGame).GetField("_audioQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(game);
+        if (!queue.All(v => v == 0x88)) throw new Exception("section audio fixture ring is not empty");
+        game.PlaySound(4);
+        game.LoadSection(2);
+        if (game.Player.SectionRingEvent != 0x0F) throw new Exception("E3BA section 2 must read music $0F");
+        if (game.AudioLastId != 0x0F || queue[0] != 4 || queue[1] != 0x0F || !queue.Skip(2).All(v => v == 0x88))
+            throw new Exception("E3BF must enqueue exactly one section music task after the prior task");
+        SectionClockContract();
+        Console.WriteLine("sectionaudio PASS 4/4: ROM section 2 queues music $0F exactly once");
+    }
+
+    /// <summary>$C995/$C997: the dialog transition owns exactly one $F2 audio task.</summary>
+    static void DialogAudioContract()
+    {
+        var (game, flow) = NewGame();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var queue = (byte[])typeof(DarkwingGame).GetField("_audioQueue", flags).GetValue(game);
+        if (!queue.All(v => v == 0x88)) throw new Exception("dialog audio fixture ring is not empty");
+        game.PlaySound(0xF0);
+        typeof(GameFlow).GetField("_dialogStage", flags).SetValue(flow, 2);
+        typeof(GameFlow).GetMethod("StepResidentDialog", flags).Invoke(flow, new object[] { default(NesButtons) });
+        if (game.AudioLastId != 0xF2) throw new Exception("C995/C997 must set dialog audio command $F2");
+        if (queue[0] != 0xF0 || queue[1] != 0xF2 || !queue.Skip(2).All(v => v == 0x88))
+            throw new Exception("C997 must enqueue exactly one $F2 after the prior title command");
+        Console.WriteLine("dialogaudio PASS 4/4: dialog transition queues $F2 exactly once after $F0");
+    }
+
+    /// <summary>$8BDA: all vertical branches retain the $F539/$F55E screen-radix rules.</summary>
+    static void EightDirContract()
+    {
+        var (game, flow) = NewGame();
+        int passed = 0;
+        void Check(byte direction, ushort y, byte yFrac, ushort expectedY, byte expectedYFrac,
+                   ushort expectedX, byte expectedXFrac)
+        {
+            var slot = game.Objects.Slots[10];
+            slot.Active = true;
+            slot.Behavior = 0x0B;
+            slot.Direction = direction;
+            slot.X = 0x0F7D; slot.XFrac = 0xA4;
+            slot.Y = y; slot.YFrac = yFrac;
+            slot.XVelInt = 3; slot.XVelFrac = 0xE2;
+            slot.YVelInt = 3; slot.YVelFrac = 0xE2;
+            EnemyBehaviors.Dispatch(10, slot, 0x0B, game.Enemies);
+            if (slot.X != expectedX || slot.XFrac != expectedXFrac ||
+                slot.Y != expectedY || slot.YFrac != expectedYFrac)
+                throw new Exception($"8BDA direction {direction:X2}: " +
+                    $"actual {slot.X:X4}.{slot.XFrac:X2}/{slot.Y:X4}.{slot.YFrac:X2}, " +
+                    $"expected {expectedX:X4}.{expectedXFrac:X2}/{expectedY:X4}.{expectedYFrac:X2}");
+            passed++;
+        }
+        Check(0x04, 0x01EC, 0x5C, 0x0200, 0x3E, 0x0F7D, 0xA4);
+        Check(0x05, 0x01EC, 0x5C, 0x0200, 0x3E, 0x0F81, 0x86);
+        Check(0x06, 0x01EC, 0x5C, 0x0200, 0x3E, 0x0F79, 0xC2);
+        Check(0x08, 0x0100, 0x5C, 0x00EC, 0x7A, 0x0F7D, 0xA4);
+        Check(0x09, 0x0100, 0x5C, 0x00EC, 0x7A, 0x0F81, 0x86);
+        Check(0x0A, 0x0100, 0x5C, 0x00EC, 0x7A, 0x0F79, 0xC2);
+        Console.WriteLine("eightdir PASS 6/6: $F539/$F55E screen-radix boundaries preserved");
+    }
+
+    /// <summary>$9A85-$9AA1: Wolfduck's re-arm skips DEC unless the helper is at Xlo=$28.</summary>
+    static void WolfThrowContract()
+    {
+        var (game, flow) = NewGame();
+        var body = typeof(BossBehaviors).GetMethod("WolfduckThrow", BindingFlags.Static | BindingFlags.NonPublic);
+        int passed = 0;
+        void Check(byte timer, byte helperX, byte expectedTimer, byte expectedState, byte expectedAnim)
+        {
+            var slot = game.Objects.Slots[14];
+            slot.Active = true;
+            slot.Behavior = 1;
+            slot.AnimNumber = 0x6B;
+            slot.StateLow = 0x82;
+            slot.T480 = timer;
+            game.Objects.Slots[15].X = helperX;
+            body.Invoke(null, new object[] { slot, game.Enemies });
+            if (slot.T480 != expectedTimer || slot.StateLow != expectedState || slot.AnimNumber != expectedAnim)
+                throw new Exception($"9A85 timer={timer:X2} helper={helperX:X2}: actual " +
+                    $"{slot.T480:X2}/{slot.StateLow:X2}/{slot.AnimNumber:X2}, expected " +
+                    $"{expectedTimer:X2}/{expectedState:X2}/{expectedAnim:X2}");
+            passed++;
+        }
+        Check(0x00, 0x93, 0x15, 0x82, 0x6B);
+        Check(0x00, 0x28, 0x14, 0x83, 0x67);
+        Check(0x0A, 0x93, 0x09, 0x82, 0x6B);
+        Console.WriteLine("wolfthrow PASS 3/3: $9A94 re-arm return and $9A9E fall-through preserved");
+    }
+
+    /// <summary>$9EAD-$9EBF: DistX<$48 enters $8C; the idle reset reads palette $0301, not $0341.</summary>
+    static void ShooterContract()
+    {
+        var (game, flow) = NewGame();
+        var body = typeof(EnemyBehaviors).GetMethod("Shooter", BindingFlags.Static | BindingFlags.NonPublic);
+        int passed = 0;
+        var slot = game.Objects.Slots[15];
+        void Setup(byte distance)
+        {
+            slot.Active = true;
+            slot.Behavior = 0x29;
+            slot.StateLow = 1;
+            slot.AnimNumber = 0x8B;
+            slot.X = (ushort)(0x0200 - distance);
+            slot.Y = 0x0178;
+            slot.T480 = 0x3C;
+            slot.YVelInt = 0;
+            slot.YVelFrac = 0x80;
+            game.Player.X = 0x0200;
+        }
+        void Check(byte distance, byte expectedAnim)
+        {
+            game.Objects.ClearSpawnMask();
+            game.Enemies.PaletteMirror[1] = 0;
+            Setup(distance);
+            slot.AnimFrame = 0; slot.AnimTimer = 0;
+            body.Invoke(null, new object[] { slot, game.Enemies });
+            if (slot.AnimNumber != expectedAnim || slot.Y != 0x0178 || slot.T480 != 0x3C
+                || slot.AnimFrame != 0 || slot.AnimTimer != 0)
+                throw new Exception($"9EAD distance={distance:X2}: actual " +
+                    $"{slot.AnimNumber:X2}/{slot.Y:X4}/{slot.T480:X2}/{slot.AnimFrame:X2}/{slot.AnimTimer:X2}, expected " +
+                    $"{expectedAnim:X2}/0178/3C/00/00");
+            passed++;
+        }
+        void CheckGate(byte palette, bool markSpawn, byte expectedFrame, byte expectedTimer)
+        {
+            game.Objects.ClearSpawnMask();
+            if (markSpawn) game.Objects.MarkSpawned(10); // $0341=$04 must not alias $0301
+            game.Enemies.PaletteMirror[1] = palette;
+            Setup(0x48);
+            slot.AnimFrame = 2; slot.AnimTimer = 3;
+            body.Invoke(null, new object[] { slot, game.Enemies });
+            if (slot.AnimNumber != 0x8B || slot.AnimFrame != expectedFrame || slot.AnimTimer != expectedTimer)
+                throw new Exception($"9EB7 palette={palette:X2} spawnMask={markSpawn}: actual " +
+                    $"{slot.AnimNumber:X2}/{slot.AnimFrame:X2}/{slot.AnimTimer:X2}, expected " +
+                    $"8B/{expectedFrame:X2}/{expectedTimer:X2}");
+            passed++;
+        }
+        void CheckRelease()
+        {
+            game.Objects.ClearSpawnMask();
+            game.Enemies.PaletteMirror[1] = 0;
+            Setup(0);
+            slot.StateLow = 0x81; slot.AnimNumber = 0x8C; slot.AnimFrame = 7;
+            slot.X = 0x03E8; slot.Y = 0x026A;
+            slot.T480 = 0; slot.T490 = 0; slot.Direction = 2;
+            slot.XVelFrac = 0x80; slot.XVelInt = 0;
+            slot.YVelFrac = 0x80; slot.YVelInt = 0;
+            game.Player.X = 0x03AC; game.Player.Y = 0x02B4; // poll 46764 geometry
+            body.Invoke(null, new object[] { slot, game.Enemies });
+            if (slot.Direction != 6 || slot.XVelFrac != 0xD4 || slot.XVelInt != 2
+                || slot.YVelFrac != 0xD4 || slot.YVelInt != 2 || slot.T490 != 1
+                || slot.X != 0x03E5 || slot.Y != 0x026C)
+                throw new Exception($"9EC0 completed charge: dir={slot.Direction:X2}, " +
+                    $"vel={slot.XVelFrac:X2}/{slot.XVelInt:X2}/{slot.YVelFrac:X2}/{slot.YVelInt:X2}, " +
+                    $"T490={slot.T490:X2}, pos={slot.X:X4}/{slot.Y:X4}; expected 06 D4/02/D4/02 01 03E5/026C");
+            passed++;
+        }
+        Check(0x47, 0x8C);
+        Check(0x48, 0x8B);
+        Check(0x49, 0x8B);
+        CheckGate(0, true, 0, 0);
+        CheckGate(1, false, 2, 3);
+        CheckRelease();
+        Console.WriteLine("shooter PASS 6/6: DistX/$0301 gates and $9EC0 release with same-frame $8BDA movement preserved");
+    }
+
+    /// <summary>$9822-$98DA: behavior 46 grab/hold gates and both direct palette/$18 paths.</summary>
+    static void Carrier46Contract()
+    {
+        var (game, flow) = NewGame();
+        var body = typeof(EnemyBehaviors).GetMethod("GrabbedCarrier", BindingFlags.Static | BindingFlags.NonPublic);
+        var setUpload = typeof(DarkwingGame).GetMethod("SetPaletteUploadFlag", BindingFlags.Instance | BindingFlags.NonPublic);
+        var slot = game.Objects.Slots[14];
+        var palette4 = new byte[16];
+        var palette11 = new byte[16];
+        game.Sections.ReadBgPaletteByIndex(4, palette4);
+        game.Sections.ReadBgPaletteByIndex(0x11, palette11);
+        int passed = 0, sfx = -1;
+        game.Enemies.Sfx = id => sfx = id;
+
+        void Setup(byte playerState, byte timer, sbyte yVelocity, byte dx, byte dy)
+        {
+            for (int index = 5; index < 16; index++)
+            {
+                game.Objects.Slots[index].Active = false;
+                game.Objects.Slots[index].StateLow = 0x80;
+                game.Objects.Slots[index].AnimNumber = 0;
+                game.Objects.Slots[index].T480 = 0;
+            }
+            slot.Active = true; slot.StateLow = 0x81; slot.Behavior = 0x46;
+            slot.AnimNumber = 0x98; slot.T480 = timer; slot.X = 0x0330; slot.Y = 0x0238;
+            game.Player.State = playerState; game.Player.X = (ushort)(slot.X + dx);
+            game.Player.Y = (ushort)(slot.Y + dy); game.Player.YVelInt = yVelocity;
+            game.Player.InvulnFrames = 0; sfx = -1;
+            setUpload.Invoke(game, new object[] { (byte)0xA5 });
+        }
+        void Invoke() => body.Invoke(null, new object[] { slot, game.Enemies });
+        void Require(bool condition, string name)
+        {
+            if (!condition) throw new Exception("carrier46 " + name + ": " +
+                $"state={game.Player.State:X2} stateLow={slot.StateLow:X2} T480={slot.T480:X2} " +
+                $"sfx={sfx:X2} upload={game.PaletteUploadFlag:X2}");
+            passed++;
+        }
+        void RequirePalette(byte[] expected, byte upload)
+        {
+            if (!game.Enemies.PaletteMirror.Take(16).SequenceEqual(expected) || game.PaletteUploadFlag != upload)
+                throw new Exception($"carrier46 palette: upload={game.PaletteUploadFlag:X2}, expected={upload:X2}");
+        }
+
+        Setup(1, 0, 2, 1, 0x16); Invoke(); // poll 46219 geometry
+        Require(game.Player.State == 4 && slot.T480 == 1 && sfx == 0x2C, "46219 grab");
+        RequirePalette(palette4, 0xFF);
+
+        Setup(4, 1, 2, 1, 0x16); Invoke();
+        Require(game.Player.State == 4 && slot.StateLow == 0x81 && slot.T480 == 1 && sfx == -1
+            && game.PaletteUploadFlag == 0xA5, "9896 State4 hold");
+
+        Setup(1, 0, 2, 0x0C, 0x16); Invoke();
+        Require(game.Player.State == 1 && slot.T480 == 0 && sfx == -1, "9845 DistX12");
+        RequirePalette(palette11, palette11[15]);
+
+        Setup(1, 0, -2, 1, 0x17); Invoke();
+        Require(game.Player.State == 1 && slot.T480 == 0 && sfx == -1
+            && game.PaletteUploadFlag == 0xA5, "9882 rising Y17 rejected");
+
+        Setup(1, 0, -2, 1, 0x14); Invoke();
+        Require(game.Player.State == 4 && slot.T480 == 1 && sfx == 0x2C, "9879 rising Y14 grab");
+        RequirePalette(palette4, 0xFF);
+
+        Setup(1, 1, 2, 1, 0x16); Invoke();
+        Require(game.Player.State == 1 && slot.StateLow == 0x80 && slot.T480 == 1, "98AA positive release");
+
+        Setup(1, 1, -2, 1, 0x16); Invoke();
+        Require(game.Player.State == 1 && slot.StateLow == 0x81 && slot.T480 == 1, "98AA negative hold");
+
+        Setup(0x0B, 1, 2, 1, 0x16); Invoke();
+        Require(game.Player.State == 0x0B && slot.StateLow == 0x80 && slot.T480 == 1, "989F State0B release");
+
+        Setup(4, 0, 2, 0x0C, 0x16);
+        game.Objects.Slots[13].Active = true; game.Objects.Slots[13].StateLow = 1;
+        game.Objects.Slots[13].AnimNumber = 0x98; game.Objects.Slots[13].T480 = 1;
+        Invoke(); // target reaches $988E; active slot 13 must be counted by $98B6 BMI $98DB
+        Require(game.Player.State == 4 && game.PaletteUploadFlag == 0xA5, "98B0 active carrier suppresses palette11");
+
+        game.Objects.Slots[13].Active = false;
+        game.Objects.Slots[13].StateLow = 0x81;
+        Invoke();
+        Require(game.PaletteUploadFlag == palette11[15], "98B0 retired carrier releases palette11");
+        RequirePalette(palette11, palette11[15]);
+        Console.WriteLine($"carrier46 PASS {passed}/{passed}: grab, hold, release and palette writes");
+    }
+
+    static void World3ActorsContract()
+    {
+        var (game, _) = NewGame();
+        var actor = game.Objects.Slots[15];
+        var child = game.Objects.Slots[14];
+        int sounds = 0, passed = 0;
+        game.Enemies.Sfx = id => { if (id == 0x12) sounds++; };
+        void Check(bool ok, string branch)
+        {
+            if (!ok) throw new Exception("world3actors " + branch);
+            passed++;
+        }
+        void Step() => EnemyBehaviors.Dispatch(15, actor, actor.Behavior, game.Enemies);
+        void Grab(int dx, int dy, sbyte velocity, bool expected)
+        {
+            actor.Behavior = 0x36; actor.Active = true; actor.StateLow = 0x80;
+            actor.X = 0x0178; actor.Y = 0x0B8C; actor.T480 = 0;
+            game.Player.X = (ushort)(actor.X + dx); game.Player.Y = (ushort)(actor.Y + dy);
+            game.Player.State = 1; game.Player.YVelInt = velocity; sounds = 0;
+            Step();
+            Check(actor.StateLow == 0x81 && game.Player.State == (expected ? 4 : 1)
+                && actor.T480 == (expected ? 1 : 0) && sounds == (expected ? 1 : 0), $"$A2C0 dx={dx} dy={dy} vel={velocity}");
+        }
+        Grab(-114, 18, 3, false); // actual route geometry at poll 75298
+        Grab(11, 12, 3, true);
+        Grab(12, 12, 3, false);
+        Grab(0, -15, 3, false);
+        Grab(7, 15, -1, true);
+        Grab(8, 15, -1, false);
+        Grab(7, 14, -1, false);
+        Grab(7, 20, -1, false);
+        Grab(0, 19, 3, true);
+        game.Player.Y = 0x0BEF; game.Player.YFrac = 0x80;
+        Step();
+        Check(game.Player.Y == 0x0B00 && game.Player.YFrac == 0 && actor.T490 == 15, "$A321 low-byte wrap");
+        actor.T490 = 0; Step();
+        Check(child.Active && child.Behavior == 0x38 && child.X == 0x0198 && child.Y == 0x0B48
+            && child.Flags == 0xB0 && child.Health == 0x80 && child.PlacementIndex == 0x80, "$A3A0 short throw");
+        actor.StateLow = 0x81; actor.Behavior = 0x3E; Step();
+        Check(actor.T4A0 == 0xFF && !game.Objects.Slots[13].Active, "$A3EC one existing child");
+        actor.StateLow = 0x81; child.Active = false; Step();
+        Check(child.Active && child.Behavior == 0x15 && child.X == 0x01B8 && child.Y == 0x0B28, "$A36C long throw");
+        actor.Behavior = 0x26; actor.StateLow = 0x81; actor.AnimNumber = 0x7A; actor.T480 = 0;
+        EnemyBehaviors.RngE4 = EnemyBehaviors.RngE5 = 0;
+        Step();
+        Check(actor.AnimNumber == 0x7B && actor.T480 == 0x1D, "$A0CA reload and decrement");
+        child.Active = false; actor.AnimFrame = 6; actor.AnimTimer = 4; actor.Flags = 0x90; actor.Y = 0x0B01;
+        Step();
+        Check(child.Active && child.Behavior == 0x0B && child.Y == 0x0BFF && child.XVelInt == 3, "$A13A projectile row");
+        actor.Behavior = 0x38; actor.StateLow = 0x80; actor.Y = 0x0B48;
+        Step();
+        Check(actor.StateLow == 0x81 && actor.T480 == 0xA4 && actor.T4B0 == 0xA4 && actor.YVelFrac == 0xA4,
+            "$A431 dispatch accumulator");
+        actor.Y = 0x0B86; actor.YFrac = 0; game.Player.YVelInt = 1;
+        Step();
+        Check(actor.StateLow == 0x81 && actor.Y == 0x0B87, "$A467 below turn height");
+        Step();
+        Check(actor.StateLow == 0x82 && actor.Y == 0x0B89 && actor.YVelFrac == 0x80 && actor.YVelInt == 0,
+            "$A46B turn at the low-byte height");
+        actor.Y = 0x0B84; actor.YFrac = 0x80; actor.T480 = 0; actor.T4A0 = 1;
+        game.Player.X = (ushort)(actor.X - 3); game.Player.Y = 0x0B86; game.Player.YVelInt = -4; game.Player.State = 0x0B;
+        Step();
+        Check(actor.Y == 0x0B84 && game.Player.State == 4 && game.Player.Y == 0x0B94 && actor.T480 == 1,
+            "$A510 attach under riser");
+        actor.Y = 0x0B48; actor.YFrac = 0x80; actor.T4A0 = 2; game.Player.YVelFrac = 0;
+        Step();
+        Check(!actor.Active && game.Player.State == 1 && game.Player.YVelInt == -1 && game.Player.YVelFrac == 0xAB,
+            "$A4AA release at return height");
+        Console.WriteLine($"world3actors PASS {passed}: bank 6 flinger, riser and roamer");
+    }
+
     /// <summary>Diagnostic: before poll N, evaluate a private PlayerCore price by reflection.</summary>
     static void ProbeAt(string[] args)
     {
         int poll = int.Parse(args[1]);
+        int traceFrom = args.Length > 2 ? int.Parse(args[2]) : poll;
         var (game, flow) = NewGame();
+        var quietPublication = new NmiTiming.Publication(0, 0, 0, 0, 0, 0, 0, 0, _ => 0xFF);
+        const long measuredCHandler = 1119095517;
+        int hardwareAtC = NmiTiming.PublicationCycles(quietPublication, measuredCHandler);
+        int cAtC = NmiTiming.PublicationCycles(quietPublication, measuredCHandler, true);
+        if (hardwareAtC != 640 || cAtC != 641
+            || NmiTiming.PublicationCycles(quietPublication, 0) != 641
+            || NmiTiming.PublicationCycles(quietPublication, 0, true) != 640)
+            throw new Exception("C post-STA OAM DMA parity contract");
+        Console.WriteLine("clockParity PASS 4/4: C handler 1119095517 publication=641; hardware=640; opposite parity controls");
+        Console.WriteLine($"inputPrice={InputTiming.Poll(1, 0, 1, 0).HookCycles} dispatchFEA5={MissionClock.DispatchCycles(90)}");
+        game.LoaderInstructionObserver = (pc, cycle, cycles) =>
+        {
+            if (game.PhysicalFrames.PreviousOrdinal >= traceFrom
+                && (pc is 0xDE86 or 0xEA53 or 0xEA5F or 0xEAA5 or 0xEAA8 or 0xEAAE or 0xEAB4 or 0xEABA or 0xEAD6 or 0xE790
+                    || game.PhysicalFrames.PollNmiThreshold - cycle <= 100))
+                Console.WriteLine($"loaderTrace poll={game.PhysicalFrames.PreviousOrdinal} pc={pc:X4} cycle={cycle} cost={cycles} cursor={game.Player.StageCursor:X2} cell={game.Player.CellIndexNext:X2} band={Convert.ToHexString(game.TileMap.NativeQueueBandTiles)}");
+        };
         byte[] input = File.ReadAllBytes(SessionFile("input.bin"));
-        for (int p = 1; p < poll; p++) game.AdvanceFrame(NesButtons.FromByte(input[p - 1]));
+        var originalSfx = game.Enemies.Sfx;
+        game.Enemies.Sfx = id =>
+        {
+            if (game.PhysicalFrames.PreviousOrdinal >= traceFrom)
+                Console.WriteLine($"sfxTrace poll={game.PhysicalFrames.PreviousOrdinal} id={id:X2} state={game.Player.State:X2} " +
+                    $"X={game.Player.X:X4} Y={game.Player.Y:X4} vel={game.Player.YVelInt:X2} pal1={game.Enemies.PaletteMirror[1]:X2} " +
+                    $"c12={game.Objects.Slots[12].T480:X2} c14={game.Objects.Slots[14].T480:X2}");
+            originalSfx?.Invoke(id);
+        };
+        var originalPaletteLoad = game.Enemies.LoadBackgroundPalette;
+        game.Enemies.LoadBackgroundPalette = index =>
+        {
+            byte last = originalPaletteLoad(index);
+            if (game.PhysicalFrames.PreviousOrdinal >= traceFrom)
+                Console.WriteLine($"paletteTrace poll={game.PhysicalFrames.PreviousOrdinal} index={index:X2} pal1={game.Enemies.PaletteMirror[1]:X2} " +
+                    $"state={game.Player.State:X2} c12={game.Objects.Slots[12].T480:X2} c14={game.Objects.Slots[14].T480:X2}");
+            return last;
+        };
+        var commitSetField = typeof(MissionClock).GetField("_commits", BindingFlags.Instance | BindingFlags.NonPublic);
+        for (int p = 1; p < poll; p++)
+        {
+            if (p == 37578)
+            {
+                var previousCommits = (List<long>)commitSetField.GetValue(game.Clock);
+                long nextThreshold = game.PhysicalFrames.PollNmiThreshold;
+                Console.WriteLine($"preSection threshold={nextThreshold} commits={string.Join(",", previousCommits)} accepts={string.Join(",", previousCommits.Select(commit => MissionClock.Accept(commit, nextThreshold, out _, CReferencePpu)))}");
+            }
+            game.AdvanceFrame(NesButtons.FromByte(input[p - 1]));
+            if (p >= 35660 && game.Clock.UnsupportedPoll == p)
+                Console.WriteLine($"clockRefusal poll={p} reason={game.Clock.Unsupported} bodyWhy={game.LastClockBodyPrefixUnsupported ?? "-"} playerWhy={game.Player.PlayerDispatchTimingUnsupported ?? "-"} state={game.Player.State:X2} input={input[p - 1]:X2} anchors={game.Clock.Anchors}");
+            if (p >= traceFrom)
+            {
+                var commits = (List<long>)commitSetField.GetValue(game.Clock);
+                Console.WriteLine($"clockTrace poll={p} stage={game.Clock.Stage} outcome={game.Clock.LastOutcome} anchors={game.Clock.Anchors} candidates={game.Clock.Candidates} commits={game.Clock.FirstCommit}/{game.Clock.LastCommit} commitSet={string.Join(",", commits)} accept={game.Clock.AcceptMin}/{game.Clock.AcceptMax} acceptCount={game.Clock.AcceptCount} resume={game.LastNmiResumeCycle} entry={game.LastSectionEntryCycle} entrySet={string.Join(",", game.LastSectionEntryCycles)} section={game.SectionClock?.Active}/{game.SectionClock?.StreamCycle} sectionCandidates={game.SectionClock?.Candidates} sectionMax={game.SectionClock?.StreamCycleMax} sectionUnsupported={game.SectionClock?.Unsupported ?? "-"} prefix={game.LastClockBodyPrefixCycles} player={game.Player.LastPlayerDispatchCycles} parts={game.Player.TimingParts[0]}/{game.Player.TimingParts[1]} input={input[p - 1]:X2} state={game.Player.State:X2} X={game.Player.X:X4} Y={game.Player.Y:X4} vel={game.Player.YVelInt:X2}/{game.Player.YVelFrac:X2} head={game.LastMissionHeadCycles} scroll={game.Player.LastScrollServiceCycles} spawn={game.Objects.LastPlacementSpawnCycles} unsupported={game.Clock.Unsupported ?? "-"} unsupportedPoll={game.Clock.UnsupportedPoll}");
+                if (p == 37561)
+                {
+                    byte[] source = new byte[32];
+                    game.GetPaletteModel(new byte[32], source);
+                    Console.WriteLine($"entryPalette={Convert.ToHexString(source)} entryPrice={ResetResidentTiming.MeasureSectionFadeEntry(0, source).Cycles}");
+                }
+            }
+        }
+        Console.WriteLine($"before poll={poll} physical ordinal={game.PhysicalFrames.Ordinal} previous={game.PhysicalFrames.PreviousOrdinal} skipped={game.PhysicalFrames.LastSkipped} threshold={game.PhysicalFrames.NmiThreshold} previousThreshold={game.PhysicalFrames.PreviousNmiThreshold} edge={game.PhysicalFrames.EdgeMaster} cpuOffset={game.PhysicalFrames.CpuOffset}");
+        Console.WriteLine($"audio service={game.LastNmiAudioServiceCycles} supported={game.NmiAudioTimingSupported} task={game.Audio.LastTaskCycles} tick={game.Audio.LastTickCycles} audioSupported={game.Audio.TimingSupported} unsupportedLine={game.Audio.TimingUnsupportedLine}");
+        Console.WriteLine($"clock stage={game.Clock.Stage} outcome={game.Clock.LastOutcome} deadline={game.Clock.MinDeadline}/{game.Clock.MaxDeadline} candidates={game.Clock.Candidates} commits={game.Clock.FirstCommit}/{game.Clock.LastCommit} accept={game.Clock.AcceptMin}/{game.Clock.AcceptMax} acceptCount={game.Clock.AcceptCount} runningPasses={game.Clock.RunningPasses} refusals={game.Clock.Refusals} unsupported={game.Clock.Unsupported ?? "-"} unsupportedPoll={game.Clock.UnsupportedPoll}");
+        Console.WriteLine($"bodyPrefix={game.LastClockBodyPrefixCycles} bodyUnsupported={game.LastClockBodyPrefixUnsupported ?? "-"} playerUnsupported={game.Player.PlayerDispatchTimingUnsupported ?? "-"}");
+        Console.WriteLine($"bank6 cycles={game.Enemies.LastBank6ScriptCycles} unsupported={game.Enemies.Bank6TimingUnsupported ?? "-"}");
+        Console.WriteLine($"bank1 cycles={game.Enemies.LastBank1ScriptCycles} unsupported={game.Enemies.Bank1TimingUnsupported ?? "-"}");
+        for (int slot = 0; slot < ObjectSystem.SlotCount; slot++)
+            if (game.Enemies.Bank6SlotUnsupported[slot] != null || game.Enemies.Bank6BehaviorCycles[slot] < 0)
+                Console.WriteLine($"bank6 slot={slot} post={game.Enemies.Bank6PostCycles[slot]} envelope={game.Enemies.Bank6EnvelopeCycles[slot]} behavior={game.Enemies.Bank6BehaviorCycles[slot]} unsupported={game.Enemies.Bank6SlotUnsupported[slot] ?? "-"}");
+        Console.WriteLine($"sectionResume={game.LastNmiResumeCycle} sectionEntry={game.LastSectionEntryCycle} sectionActive={game.SectionClock?.Active} sectionStream={game.SectionClock?.StreamCycle} sectionPc={game.SectionClock?.InterruptedPc:X4} sectionNmi={game.SectionClock?.LastNmiServiceCycles} publication={game.SectionClock?.LastPublicationCycles}");
+        Console.WriteLine($"clockPublication={game.LastClockPublicationEven}/{game.LastClockPublicationOdd} clockTimers={game.LastClockTimerCycles}");
+        if (CReferencePpu) return; // Clock probes do not need the unrelated player reflection diagnostics.
         var player = game.Player;
         Console.WriteLine($"player X={player.X:X4} Y={player.Y:X4} vel={player.YVelInt}.{player.YVelFrac:X2} state={player.State:X2}");
         var t = typeof(PlayerCore);
         var vertical = t.GetMethod("ExpandedGroundVertical", BindingFlags.Instance | BindingFlags.NonPublic);
-        var parms = new object[] { 0, 0 };
+        var parms = new object[] { 0, 0, 3 };
         try { Console.WriteLine("ground vertical " + vertical.Invoke(player, parms) + " nextY=" + ((int)parms[0]).ToString("X4") + " max=" + parms[1]); }
-        catch (TargetInvocationException e) { Console.WriteLine("ground vertical: " + e.InnerException.Message); }
-        var pair = t.GetMethod("ExpandedVerticalPair", BindingFlags.Instance | BindingFlags.NonPublic);
+        catch (Exception e) when (e is TargetInvocationException or TargetParameterCountException) { Console.WriteLine("ground vertical: " + (e.InnerException ?? e).Message); }
+        var pair = t.GetMethod("ExpandedVerticalPair", BindingFlags.Instance | BindingFlags.NonPublic, null,
+            new[] { typeof(int), typeof(int), typeof(bool).MakeByRefType(), typeof(int).MakeByRefType() }, null);
         var land = t.GetMethod("PlayerActorLandCycles", BindingFlags.Instance | BindingFlags.NonPublic);
         foreach (int dy in new[] { 0, 1 })
         {
-            var a = new object[] { (int)player.X, (int)player.Y + dy, false, 0 };
-            Console.WriteLine($"pair y+{dy} " + pair.Invoke(player, a) + " hit=" + a[2] + " push=" + a[3]);
-            var b = new object[] { (int)player.X, (int)player.Y + dy, (int)player.Y, (int)a[3], 0 };
-            Console.WriteLine($"  land " + land.Invoke(player, b) + " y=" + ((int)b[1]).ToString("X4") + " cls=" + b[4]);
+            try
+            {
+                var a = new object[] { (int)player.X, (int)player.Y + dy, false, 0 };
+                Console.WriteLine($"pair y+{dy} " + pair.Invoke(player, a) + " hit=" + a[2] + " push=" + a[3]);
+                var b = new object[] { (int)player.X, (int)player.Y + dy, (int)player.Y, (int)a[3], 0 };
+                Console.WriteLine($"  land " + land.Invoke(player, b) + " y=" + ((int)b[1]).ToString("X4") + " cls=" + b[4]);
+            }
+            catch (Exception e) when (e is TargetInvocationException or TargetParameterCountException)
+            { Console.WriteLine($"pair/land y+{dy}: " + (e.InnerException ?? e).Message); }
         }
         Console.WriteLine($"YFrac={player.YFrac:X2}");
         var probe = t.GetMethod("ExpandedProbeSet", BindingFlags.Instance | BindingFlags.NonPublic);
         for (int y = player.Y - 6; y <= player.Y + 2; y++)
         {
-            var a = new object[] { (int)player.X, y, 9, 0, 0, 5 };
+            var a = new object[] { (int)player.X, y, 9, 0, 0, 5, false };
             try { Console.WriteLine($"probe9 y={y:X4} " + probe.Invoke(player, a) + " max=" + a[3]); }
             catch (TargetInvocationException e) { Console.WriteLine($"probe9 y={y:X4}: " + e.InnerException.Message); }
         }

@@ -712,6 +712,14 @@ def ground00(rom_path, phases_path, buf_path, input_path, first, last, out):
                 controls.append({'poll': p, 'variant': name, 'held': '%02X' % h,
                                  'pressed': '%02X' % pr, 'branch': got, 'want': want,
                                  'source': price, 'pre_cbe1': vpre, 'ok': got == want})
+            for pose in (0x0E, 0x0F):
+                r = bytearray(ram)
+                r[0x420] = pose
+                pose_cpu, got, vpre = ground_walk(r, bank7)
+                controls.append({'poll': p, 'variant': 'crouch from shot pose',
+                                 'animation': pose, 'held': '%02X' % held, 'pressed': '%02X' % pressed,
+                                 'branch': got, 'want': 'CC44', 'source': pose_cpu.cyc,
+                                 'pre_cbe1': vpre, 'ok': got == 'CC44'})
             controls.append({'poll': p, 'variant': 'comparator rejects source+1',
                              'ok': verdict(cpu.cyc, cpu.cyc + 1) == 'MISMATCH'})
     for r in rows:

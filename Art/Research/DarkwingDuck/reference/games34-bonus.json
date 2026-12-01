@@ -1,0 +1,477 @@
+{
+  "issue": "GAMES-34",
+  "forestReturn": {
+    "unity":"6000.6.10f1","build":"build_01ce680c28a4","errors":0,"warnings":7,"sourceBase":"476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "executable":"Art/Build/GAMES-34-forest-Unity6000.6.10f1/DarkwingDuck.exe","evidence":"Art/Temp/GAMES-34/forest-priority","preserved":"_incremental-20261129-GAMES-34-forest-return",
+    "sourceManifestSha256":"e0c0ef65d18008af976f7a7c9760cddf13dd1b736ac9845e8d4b01d6095dbfac","binaryManifestSha256":"774c35526b260bb6a49b854b269c4f0fde495350fff0a5a39307b1ea4d9afbea","proofSha256":"54c116d6582a53673f5e8aef6b13cbc2bf92e33c1450ed8dad13d1b093a7c0a6",
+    "referenceWindows":"secretRooms.render.windows","originalArchiveSha256":"b29eab24989f98faf3d14b196d613bec00a98cde63dbadf9ac195003cbe0e901",
+    "render":{"frames":37383,"exact":37265,"different":118,"corrected":260,"regressedFrames":0,"differentPixels":2576,"timedExact":26097,"firstThreeSecretsExact":15945,"differentByDoor":{"70":0,"71":0,"72":0,"73":0,"74":0,"75":0,"76":0,"77":39,"78":4,"79":10,"7a":4,"7b":4,"7c":31,"7d":26}},
+    "forest":{"frames":3370,"beforeDifferent":264,"afterDifferent":4,"approachCorrected":[20411,20418,20432,20440,20463,20470,20494,20502],"returnFadeCorrected":24,"afterControlCorrected":228,"remainingDifferentPixels":96,"standaloneOriginalFrames":[33,33]},
+    "marker":{"tile":"22FE","reader":"bank 2 AB8D","queue":"0360","clock":"92","allRemainingDifferencesExplained":118,"absoluteInputPollOffsets":[0,2,20],"preservedLastPublishedTile":true},
+    "clock":{"nativeTrace":"yield-detail.csv","nativeTraceSha256":"da4b0c5d86ea70828bbed4c6f2c4fdda9e76bba9096f4b8a9e7ea8bfe96c4702","originalTiming":"Art/Temp/GAMES-123/next-original/phase.csv","originalTimingSha256":"a46ac9b629c4a4e0efddce50876a971af54dc964a5d5257c6ede3307672d2536","originalInputReads":"Art/Temp/GAMES-123/adapt/state.csv","originalInputReadsSha256":"befc73699be89705f6c26c052a3f21d1d86ef53723f6c633672d7d046ccdd0f0","firstInputReadDifference":13123,"firstPhysicalStateDifference":13124,"nativeSplit":13122,"originalNmiReturnPc":"FF11","originalNextRead":13124,"precedingPlayerTimingRefusal":13047,"retimePreservesRecordedInputSha256":"e29d83ec9828bb740e9a39174473ea67fbfe4e7a9f1fc52f955dbbf458852392","reproduce":"Art/Tools/DarkwingResearch/README.xhtml#retime-pad"},
+    "regression":{"windowsNamedRoutes":27,"windowsNamedSamples":926,"alternateSamples":31,"mainOriginalFrames":77681,"mainWindowsEditorIndexSha256":"8f5592f60d8e5d5b288d34670d392ac68747a0015484e11f466e154d857fee7d","bothThreeBossRoutesEnd":{"world":3,"completed":3,"mask":7},"windowsOriginalDoorSamples":[226,226],"editorSamples":{"three":131,"78":48},"contractGroups":23,"suiteResult":[19,24],"suiteStrict":[8,24],"manualAndAudio":"open"}
+  },
+  "secretRooms": {
+    "unity":"6000.6.10f1","build":"build_a1d1cf07d3ac","errors":0,"warnings":2,"sourceBase":"476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "executable":"Art/Build/GAMES-34-secret-rooms-Unity6000.6.10f1/DarkwingDuck.exe","evidence":"Art/Temp/GAMES-34/secret-sprites","preserved":"_incremental-20261129-GAMES-34-secret-rooms","reproduce":"Art/Tools/DarkwingResearch/README.xhtml#secret-room-frames",
+    "sourceManifestSha256":"a08080a408e9bfbfb9c80855423f792b61e40d754072845434bf28004e46c287","binaryManifestSha256":"540110edabbea498ea6612e704cf790229ce90e4fc83e0eaafefd637502a989d",
+    "doors":{
+      "count":14,"windowsOriginalSamples":226,"scoreObservations":51,"allDoorEntriesScoresAndReturnsMatch":true,
+      "eventsSha256":"e0727ae85d53cc28d25e2b61c7574609aec796a8a3d38aa56bf3d54347b9108d","physicalProofSha256":"23028bd77c21c1ee596e720894f20a07d3dc7ca214941d261db14af4b701a77c",
+      "sceneProofSha256":"dd03e3d6310ca8a7c714675b600f72a6d2c876c05931f845885cd12b4168ae48","doorProofSha256":"16968df9e7ab6ae863de580bb92d08180e27627780760280f770a36f6f5e8180"
+    },
+    "render":{
+      "comparison":"Mesen power-on RGB against the native C# framebuffer, 256 x 240 pixels per frame","frames":37383,"exactFrames":37005,"differentFrames":378,"timedFrames":26097,"timedDifferentFrames":0,"firstSixFrames":15945,"firstSixDifferentFrames":0,
+      "windows":{"70":[4731,7550],"71":[7616,10251],"72":[12321,15150],"73":[9130,11520],"74":[3657,6465],"75":[1542,4000],"76":[75925,78730],"77":[30794,33159],"78":[20327,23696],"79":[18548,20920],"7a":[23596,26399],"7b":[25222,27662],"7c":[34518,37339],"7d":[35730,38185]},
+      "differentFramesByDoor":{"70":0,"71":0,"72":0,"73":0,"74":0,"75":0,"76":0,"77":39,"78":264,"79":10,"7a":4,"7b":4,"7c":31,"7d":26},
+      "sourceArchive":"source-windows.zip","sourceArchiveSha256":"b29eab24989f98faf3d14b196d613bec00a98cde63dbadf9ac195003cbe0e901","frameStreamManifestSha256":"98a7761df6d66d205f40bda6097dfc66b45ff6868b903df20e50c3ae7e753432","phaseProofSha256":"9fa85e7f05bc48a04a3b98b2736f38044f51bfe967709d8e791c6568f7334b3d"
+    },
+    "mainRoute":{"originalFrameRange":[8,77688],"originalRgbExact":77681,"unityEditorAndWindowsIndexRange":[1,77688],"framebufferIndicesSha256":"8f5592f60d8e5d5b288d34670d392ac68747a0015484e11f466e154d857fee7d","collisionExactFrames":77650,"previousCollisionExactFrames":65220,"correctedCollisionBytes":94898,"regressedCollisionBytes":0,"alternateEndPoll":17730,"bothRoutesEnd":{"world":3,"completed":3,"mask":7}},
+    "regression":{"windowsRoutes":27,"windowsSamples":912,"editorSamples":{"7c":76,"77":33,"78":34,"three":131},"contractGroups":23,"suiteResult":[19,24],"suiteStrict":[8,24]},
+    "knownDifferences":{"messageMarker":{"nametableAddress":"22FE","samplePolls":{"77":30894,"78":21061,"7c":34647}},"forest":{"door":"78","approachDifferentFrames":8,"returnFadeDifferentFrames":24,"afterControlDifferentFrames":228,"paletteAddresses":["3F0D","3F0E","3F0F"]},"collision":{"mainDifferentFrames":31,"72PreviouslyIncorrectBytesWithChangedValues":349},"manualAndAudioVerification":"pending"}
+  },
+  "missionFrames": {
+    "unity":"6000.6.10f1","build":"build_df5255f55e65","errors":0,"warnings":7,"sourceBase":"476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "executable":"Art/Build/GAMES-34-mission-frames-Unity6000.6.10f1/DarkwingDuck.exe","evidence":"Art/Temp/GAMES-34/mission-frames","preserved":"_incremental-20261129-GAMES-34-mission-frames","reproduce":"Art/Tools/DarkwingResearch/README.xhtml#mission-frame-stream",
+    "sourceManifestSha256":"8e74aeffca8761985828ea1021ce26fe3d5f1fd8169c087d1079ce9a7e7ae489","binaryManifestSha256":"4cd846b09fd5758aaa77b08c94c423060080a80b03a186175c7c1ea2f457dfa5",
+    "input":"Art/Playthroughs/20261031T021326Z/input.bin","inputSha256":"ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6",
+    "mainRoute":{"clears":[16271,40812,73309],"nextWorldPolls":[16875,41492,74402],"final":{"poll":77688,"world":3,"completed":3,"mask":7}},
+    "video":{"range":[8,77688],"width":256,"height":240,"frames":77681,"differentFrames":0,"differentPixels":0,"sourceAndNativeRgbSha256":"5e3fb60062c2adaca2e632e85b678a29fb81217db3f97ca0ef64e0047d093382","comparisonSha256":"1873767cfc807011b96e001ba91be424d249f80dba172b193234f6fa29eb9ec7","originalArchive":"full-original.zip","originalArchiveSha256":"dfe906e5f4bbbf5e07fc8a9f2428a335b785f5b8cb7f4bad7ac21786e0679498","sourceStartPolls":[0,18029,36059,54088,72119],"bothFullPhysicalReferencesMatched":true,"collisionOnlyDifferentFrames":834,"afterWolfduckChrDifferentPolls":[29484,55563,61160,63700,65627,68463,77479]},
+    "unityFramebuffers":{"range":[1,77688],"equal":["native","Windows Player","Editor"],"indicesSha256":"8f5592f60d8e5d5b288d34670d392ac68747a0015484e11f466e154d857fee7d","paletteRgb24Matches":64,"mainSceneSamples":131},
+    "physical":{"range":[8,77688],"oamEqual":77681,"palettesEqual":77681,"nametablesEqual":77603,"collisionPagesEqual":65220,"firstCollisionPageDifference":1521,"correctedBytes":{"cpu":61388,"oam":231370},"regressedBytes":0,"changedWrongBytes":0,"fullNativeBufferSha256":"f96917839dd11e423f58dcb402bfa6ba84ee0600a215ba342b6f7ffc2995f450","nativeArchiveSha256":"986fa815bd229c7a56f583d6a09999a4ec0e2da734488a6035b1194dae4683fc"},
+    "secretRooms":{"doors":14,"timedNametables":[26097,26097],"originalRgb":[221,226],"firstThreeDoorRgb":[77,77],"laterDifferentPolls":{"77":[31202],"78":[20430,20560],"7c":[35050,35051]},"nativeProofSha256":"0ad7443cd13e683d04a356c319d8a2949327029f523fd6a9a448f8976847c42a","lateDifferencesSha256":"b912fbb6b28c098c30747562fba28780c366fa02b8281e596126c34a3f9538ca"},
+    "regression":{"windowsRoutes":27,"windowsStates":908,"editorWindowsStates":{"72":30,"77":33,"three":131},"contractGroups":23,"suiteResult":[19,24],"suiteStrict":[8,24],"sceneProofSha256":"786087274776cc5bab65d9fb40ab0060729187bcc10bcf396a40a98e19e8411e"},
+    "alternateRoute":"games123-wolfduck.json#missionFramesRegression"
+  },
+  "arenaFade": {
+    "unity":"6000.6.10f1","build":"build_418f6d6d45c0","errors":0,"warnings":7,"sourceBase":"476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "executable":"Art/Build/GAMES-34-arena-fade-Unity6000.6.10f1/DarkwingDuck.exe","evidence":"Art/Temp/GAMES-34/arena-fade","preserved":"_incremental-20261129-GAMES-34-arena-fade","reproduce":"Art/Tools/DarkwingResearch/README.xhtml#arena-fade",
+    "sourceManifestSha256":"bb0a4c617d81adf9b975185201857c1d27eabc6abfbc7c267e9ce52b9f4551b4","binaryManifestSha256":"861b3355bd383cac9b2239b3eb7d7e74dd1cfc2d0ad2a6bd992aeee74d7ecec5",
+    "input":"Art/Playthroughs/20261031T021326Z/input.bin","inputSha256":"ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6","fullNativeBufferSha256":"bc29e560fb49627787098b1ecad35868edea7cc6926962bee3a02b83b47dd581",
+    "hud":{"entries":[12998,29511,55590,61187,63727,65654,68490],"controlCases":47,"correctedPixels":{"13000":48,"13015":82}},
+    "sprites":{"arenaCheckpoints":[4,6,8,10,12,14],"wolfduckEntrancePoll":37592,"physicalBytesCorrectedAtEntrance":160,"pixelsCorrectedAtEntrance":337,"pollRange":[8,77688],"originalOamEqualBefore":67771,"originalOamEqualAfter":68327,"palettesEqual":77681,"nametablesEqual":77603,"changedOamBytesAllCorrect":9018,"changedRamBytesAllCorrect":250,"activeSpriteDifferencePollsBefore":1193,"activeSpriteDifferencePollsAfter":606,"firstRemainingOamDifference":{"poll":61472,"offset":88,"source":186,"port":231}},
+    "sourceWindows":[{"range":[12990,19050],"pngs":16,"bufferSha256":"1363327ca36a0923fd7b562862e096f3572e64a4970970bae86553e741d18f77"},{"range":[37587,68512],"pngs":26,"resumedAfterPoll":36059,"initialStateSha256":"ed2c55e2ce1f53b322d02222675c8ca16afc2216842c9f931e42223f79accbbf","bufferSha256":"245b485335b09df8de986450d08cee64fb16fb9ca6bf658eca83f911d15fcc49"}],
+    "mainRoute":{"missionClearedPolls":[16271,40812,73309],"nextWorldPolls":[16875,41492,74402],"completed":3,"mask":7,"followingWorld":3,"mainOriginalRgb":[58,68],"newlyRegressedSampledPixels":0},"alternateRoute":"games123-wolfduck.json#arenaFadeRegression",
+    "secretRooms":{"doors":14,"timedNametables":[26097,26097],"originalRgb":[221,226],"firstThreeDoorRgb":[77,77]},
+    "regression":{"windowsRoutes":27,"windowsStates":893,"unchangedPriorStates":850,"totalPriorStates":851,"changedPriorState":{"route":"map","poll":32000,"fields":["oam"]},"editorWindowsStates":{"72":30,"77":33,"three":116},"nativeEndpointBuffersUnchanged":[12,14],"nativeEndpointPicturesUnchanged":[14,14],"contractGroups":22,"suiteResult":[19,24],"suiteStrict":[8,24]},
+    "standBuffersSha256":"ab3fd2486000239663731011090d3d7970f7daafa75a0f726d029ddb4a591bb9","mainProofSha256":"cd9af60a51ba4550c440bad79adb7c6095ee75ff7c5671b0b78756a776282087","bonusProofSha256":"fbec3e097ff97dfba030f6addee6c9e2b7ee977a6b2664c378155d8afec115ed","sceneProofSha256":"cb93fe6085d47cd5b938572442218123f0a63990d290ecc16fea759404937f38"
+  },
+  "roofPalette": {
+    "unity":"6000.6.10f1","build":"build_e7c8f3803bc2","errors":0,"warnings":2,
+    "executable":"Art/Build/GAMES-34-roof-palette-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceBase":"476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "sourceManifestSha256":"6a4bdc49be6c40fd5722dc10134353c55894b5145bb54291de0a0c6806929f3d","binaryManifestSha256":"4da8cf9e6b3f4edf1e9f1a1fb9651dfe3ebf7e87ca2d5b11b8f6de05af068545",
+    "evidence":"Art/Temp/GAMES-34/roof-palette","preserved":"_incremental-20261129-GAMES-34-roof-palette","reproduce":"Art/Tools/DarkwingResearch/README.xhtml#roof-palette",
+    "input":"Art/Playthroughs/20261031T021326Z/input.bin","inputSha256":"ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6","fullNativeBufferSha256":"83e57d8a3903dba72da7c059e6b3679b5f99f9c264fac06107f84628b9c9923a",
+    "sourcePrefix":{"captureRange":[1499,47785],"physicalBytesPerPoll":4384,"sha256":"21a6bfc2f8e79704f0cfd97f0e9293da880fe99021a548d07e64e92088cb46d1","matchesBothFullSources":true,"targetedPngs":19},
+    "physical":{"range":[8,77688],"palettes":[77681,77681],"previousPaletteExact":77654,"oamExact":67771,"previousOamExact":67010,"nametableExact":77603,"bytesCorrected":{"ram":386,"oam":7655,"palette":324},"changedBytesStillWrong":0,"previouslyCorrectBytesLost":0,"remainingOamRecordsWithVisibleSprite":1193,"firstOamDifference":{"poll":13000,"slotIndices":[15,16],"tilesOriginal":[0,0],"tilesPort":[113,114],"lastPoll":13015}},
+    "milestones":{"missionClearedPolls":[16271,40812,73309],"nextWorldPolls":[16875,41492,74402],"completed":3,"mask":7,"followingWorld":3,"mainOriginalRgb":[26,26],"bridge2158CorrectedPixels":519,"map1504CorrectedPixels":1062,"roof47756CorrectedPixels":40071},
+    "secretRooms":{"doors":14,"timedNametables":[26097,26097],"originalRgb":[221,226],"firstThreeDoorsOriginalRgb":[77,77]},
+    "regression":{"windowsRoutes":27,"windowsStates":851,"previousStatesUnchanged":829,"editorMatchesWindows":{"72":30,"77":33,"three":74},"nativeEndpointBuffersUnchanged":[13,14],"tas38650":{"changedOffset":"04E2","previous":4,"current":0,"original":0,"originalWorld":6,"portWorld":1,"endpointPixelChanges":0},"contractGroups":21,"carrierCases":10,"weaponCases":24,"suiteCases":24,"suitePass":19,"suiteStrictPass":8},
+    "mainProofSha256":"d3273f1d37640b22cd24568d4651370f2d444946d1fcd3d16d4ca06dcba40497","standBuffersSha256":"e3cb854e1ef31bf7fa08803d35a83fb2cb9e2fd9c98f9edde305db39b8916d4e","bonusProofSha256":"3d01d11c846c19e1275615d70d248b7df6e9257206f5c666272c1ce1373de400","sceneProofSha256":"c9e0a94e12accaf86fc082b8423a24e3ffde8fc0abf40cfba8c51159087fde7a",
+    "manual":["GAMES-122","GAMES-132"]
+  },
+  "horizontalBands": {
+    "unity":"6000.6.10f1","build":"build_a14ce0eb2c59","errors":0,"warnings":2,
+    "executable":"Art/Build/GAMES-34-horizontal-bands-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceBase":"476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "sourceManifestSha256":"955528f756183d30d942ef3de78e33a75167b29797fddf0fc5d57950913b4766","binaryManifestSha256":"01b942cdcbe442db18be45cd0a9943878ab3fb0f2bd49319b4e1a3f3958c549d",
+    "evidence":"Art/Temp/GAMES-34/horizontal-bands","preserved":"_incremental-20261129-GAMES-34-horizontal-bands","reproduce":"Art/Tools/DarkwingResearch/README.xhtml#horizontal-bands",
+    "input":"Art/Playthroughs/20261031T021326Z/input.bin","inputSha256":"ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6","fullNativeBufferSha256":"19207e548af14c55c85ec3e702ee09d053e685baedffd8d339e8d208a516f77e","queuedStateSha256":"89a928534bcffdef7aec50590c2788e633aac41922b8dba8632ef7a824dae5e5",
+    "originalBufferSha256":["4091cd2ee84c13dfc779c0a99ec0850f8403e6bdc5a64ece25dd6fbcea17598c","cc5679d93f95f4454aa5954aacd600d0980b19ad9a909626b3b2686eac0d5b99"],
+    "polls":[8,77688],"ordinaryScrollGroups":{"single":9933,"double":1,"triple":3,"matched":9937},"multiBandPolls":[7971,16271,40812,73309],
+    "nametable":{"exact":77603,"of":77681,"previousExact":63018,"renderingOn":[77485,77485],"blanked":[118,196],"newlyCorrectByteSamples":107180,"previouslyCorrectByteSamplesLost":2,"lostPollAddress":[[74865,"23E1"],[74866,"23E2"]],"previouslyExactRecordsLost":0,"stillDifferentChangedBytes":41},
+    "ordinaryInputResult":{"completed":3,"mask":7,"nextWorld":3,"sceneParitySamples":52,"originalRgbMatches":7,"originalRgbSamples":7},
+    "bonus":{"timedNametable":[26097,26097],"doors":14,"originalRgb":[221,226],"firstThreeDoorsRgb":[77,77],"city72FullNametables":[15092,15150],"city72PreviousFullNametables":9444,"city72LostDuringBlank":[[6462,"23E2"],[6464,"23D4"]]},
+    "regression":{"windowsRoutes":27,"samples":829,"previousSamplesCompared":812,"changedPreviousSamples":89,"changedFields":["nametable","framebuffer"],"editorWindowsStates":{"72":30,"77":33,"three":52},"coreWindowsPng":{"72":18,"77":11,"three":52},"nativeEndpointImages":[14,14],"nativeEndpointStateBuffersUnchanged":[9,14],"changedEndpointNametableBytes":{"five":8,"four":9,"seven":8,"six":8,"tas":8},"map34530":{"changedPhysicalNametableBytes":8,"corrected":0,"previouslyCorrect":1,"stillWrong":7,"changedPixels":0},"contractGroups":21,"suiteCases":24,"suitePass":19,"suiteStrictPass":8},
+    "traceSha256":"fd10b8a769fc27efe2d6701615fb32f62ca39155bb74c904c96c10fece5eef1e","mainProofSha256":"bbe4afb4ee8648ea332c359c11ce83b552b3629c11b6767e5d0353f66aceb762","bonusProofSha256":"843455be17ce66ed4152f61d87ad3a3b2d0376d638f7f5607090012f73868036","sceneProofSha256":"270a23c55ee21932d6fa3cf988fa90eefd5c5ea8bb31e52aee78feb66324784c",
+    "manual":["GAMES-122","GAMES-132"]
+  },
+  "towerRows": {
+    "unity":"6000.6.10f1","build":"build_e55955cd3be3",
+    "executable":"Art/Build/GAMES-34-tower-rows-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceManifestSha256":"793b80e4c077cebd567b8796ea5892e8a88ee289da5d831d9bb5dc341cd324af",
+    "binaryManifestSha256":"4b4da097071915bea0f42291f47f665d544bbccee3c61f07271a7920b88b1c7e",
+    "evidence":"Art/Temp/GAMES-34/tower-rows","preserved":"_incremental-20261129-GAMES-34-tower-rows",
+    "reproduce":"Art/Tools/DarkwingResearch/README.xhtml#tower-rows","manual":["GAMES-122","GAMES-132"],
+    "7f9Through7fe":{"ppuAddresses":["27F9","27FE"],"old":"00","original":"F0","native":"F0","timedNametablesMatched":1864},
+    "route77":{"start":30794,"end":33159,"originalOffset":20,"input":"Art/Playthroughs/tower-bonus-77/input.bin","originalInput":"Art/Playthroughs/tower-bonus-77/original/input.bin","inputSha256":"b6e8bbec6c0cb356fec09baa9c75222a7e9d2876fb3c44f06ebda589030740eb","originalInputSha256":"2fa37e54e9205ee618a8b22be4733144108aaa198495a1f9e05d0b97c9c4f014","nativeWindowSha256":"85bb2923a3a39acca89734c74b97f8453c42bfbb282386f68d170856c84591c5","originalWindowSha256":"33d97a79bdc4a61258dfec765834b76fbadaef3e704c10d4fcf8f81b5dd0d4f1","nametablesFullyMatching":2273,"windowRecords":2366,"timedOamMatches":1803,"timedPaletteMatches":1864,"sampledImages":11,"rgbDifferentPixels":{"31202":389},"return":33065,"control":33148,"position":[1328,1972],"score":288,"checkpoint":7},
+    "alternate77":{"input":"Art/Playthroughs/tower-bonus-77/return-held/input.bin","nativeWindowSha256":"25cd8cc20c572075ddf83def524fc049eece34b23e5a4fd389245906150ec61a","originalWindowSha256":"78d002aa583111be1682587d73796e71f74398b009395906a6835dad09335791","timedNametableMatches":1864,"sampledImages":11,"rgbDifferentPixels":{"31202":389}},
+    "physicalTrace":{"seedAfterPhysicalPoll":18029,"seedSha256":"bfa55ca053402440c1903d2d606865d9d4718a3f2442e85a99613c9d780bc079","traceSha256":"a76e2bcf0dcd39af2e918617aff4a6892f786c922e0ef67522b71c53e0e77aa8","rowPrepared":[30819,30821,30823,30825,30828],"rowPublished":[30820,30822,30824,30826,30830],"ppuWrites":[40,32,40,32,40],"busyNmi":{"poll":30829,"returnPc":"8149","ppuWrites":0}},
+    "allDoors":{"scoredOutcomesMatched":14,"windowRecords":76500,"allTimedNametablesMatched":26097,"rgbExact":221,"rgbTotal":226,"newlyCorrectNametableBytes":45140,"previouslyCorrectNametableBytesLost":0,"otherChangedNametableBytesStillDifferent":82},
+    "firstThree":{"session":"Art/Playthroughs/20261031T021326Z","inputSha256":"ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6","physicalPolls":77688,"original":"Art/Temp/GAMES-114/mesen/replay1","originalWindowSha256":"4091cd2ee84c13dfc779c0a99ec0850f8403e6bdc5a64ece25dd6fbcea17598c","previousWindowSha256":"5d0cee9d59ffca60b2501531bd499ac9bb64160f91d84cb709815c610c4dbc7a","nativeWindowSha256":"a6bfb0fdf83efc46d590cebdafcac5d17a417e612d41a595c9be8097f0541183","comparedPolls":[8,77688],"oldExactNametables":56524,"newExactNametables":63018,"correctedBytes":35542,"regressedBytes":0,"changedBytesStillDifferent":62,"originalRouteImagesMatched":7,"originalDoorImagesMatched":77,"nextWorld":3,"completed":3,"mask":7},
+    "regression":{"unchangedEndpoints":14,"windowsRoutes":27,"windowsStates":812,"windowsFinalStatesUnchanged":27,"priorStates":811,"changedPriorStates":43,"changedSceneFields":["framebuffer","nametable"],"editorWindowsParity":{"72":30,"77":33,"three":35},"contractGroupsPassed":20,"rowCases":180,"suite":{"cases":24,"resultPassed":19,"strictPassed":8,"verdictsUnchanged":24}}
+  },
+  "bonusClock": {
+    "unity": "6000.6.10f1",
+    "build": "build_094ae3dd876c",
+    "executable": "Art/Build/GAMES-34-bonus-clock-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceManifestSha256": "5fde9579d9538aca9f5ff01760a130453a1400c2e523e18deb937ecc4107decd",
+    "binaryManifestSha256": "eebaf1f45e7efee7067119cc9bcb5edc3d3a63c8d361088bdc24b15b30add84d",
+    "evidence": "Art/Temp/GAMES-34/bonus-clock",
+    "preserved": "_incremental-20261129-GAMES-34-bonus-clock",
+    "reproduce": "Art/Tools/DarkwingResearch/README.xhtml#bonus-clock",
+    "reports": {"routes":"doors.json","cycles":"timing.json","windowsAndEditor":"scene.json"},
+    "scoredDoors": {"matched":14,"total":14,"fields":["reveal","enter","timer start","every score change","return request","control restored","return position","checkpoint"]},
+    "7c": {
+      "nativeWindow":[34518,37339],"originalOffset":20,
+      "nativeWindowSha256":"f21ced4f50ce493a3d9725de63ed4c289dce7b96eb94b4641b1bdcbf84d9ff41",
+      "originalWindowSha256":"1573ede865f9ec5fe689ac1facb79caeb5acfcae5bd1516d2f409728f4713c5e",
+      "revealed":34541,"entered":34570,"scoreChanges":[[35051,332],[35412,333],[36124,338],[36681,343]],
+      "returnRequested":36915,"controlRestored":36994,"position":[48,148],"checkpoint":0,
+      "matchingRecords":{"total":2822,"player":2757,"RNG_boss":2822,"HUD_score_lives":2805,"progress":2822,"active_objects":2340,"section_placements":2822},
+      "timedRoom":{"frames":1865,"nametable":1865,"OAM":1799,"palette":1865},
+      "routeRgb":{"sampled":22,"differentPixels":{"35050":43,"35051":43}},
+      "independentFocus":{"originalSeedAfterPhysicalPoll":36058,"nativePolls":[36794,36996],"matchingRgbSamples":21}
+    },
+    "timing": {"controller":"bank 1 $9350, actor $5E","measuredSlotPasses":{"74":1864,"75":1864,"7c":837,"7d":1864},"exactSlotPasses":6429,"exactSkippedZonePasses":6429,"skippedZoneInstructions":["CA75","CA77","CA7C"],"skippedZoneCycles":6,"nativePoll":36807,"originalPhysicalPoll":36827,"prefixCycles":9989,"originalNmiReturnPc":"81E5"},
+    "visualComparison": {"firstThree":{"sampled":77,"exact":77},"allDoors":{"sampled":226,"exact":218},"differentSamplesByDoor":{"77":4,"78":2,"7c":2}},
+    "regression": {"unchangedNativeEndpoints":14,"windowsRoutes":27,"windowsStates":811,"priorStates":797,"changedPriorStates":{"7c":[36913,36914,36915,36992,36993,36994,36995,37339]},"editorAndWindows":{"7c":76,"75":25,"three":35},"contractGroupsPassed":19,"suite":{"cases":24,"resultPassed":19,"strictPassed":8,"verdictsUnchanged":24}},
+    "remaining": ["Six background attribute bytes in $77 during the timer.","Two sampled images differ in each of $78 and $7C. The $7C images differ in the falling player sprite.","Pre-timer HUD bytes on some routes and manual playtests."],
+    "manual": ["GAMES-122","GAMES-135"]
+  },
+  "finalMap": {
+    "unity": "6000.6.10f1",
+    "build": "build_c0a4b75062ff",
+    "executable": "Art/Build/GAMES-34-map6-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceManifestSha256": "47bf57348f4a27044409d6b3348f5827008fd0fe13ee6b12320e8d7f8bbeace0",
+    "binaryManifestSha256": "56c21b40f4ff285c47798a8987311e737ff490cd363be36b64b979eccfa2c3c3",
+    "evidence": "Art/Temp/GAMES-34/map6",
+    "preserved": "_incremental-20261129-GAMES-34-final-map",
+    "reproduce": "Art/Tools/DarkwingResearch/README.xhtml#final-map",
+    "inputs": {"native":"Art/Playthroughs/TAS-4739M-Unity-yield/input.bin","nativeSha256":"e29d83ec9828bb740e9a39174473ea67fbfe4e7a9f1fc52f955dbbf458852392","original":"Art/Playthroughs/TAS-4739M-Mesen-seven/input.bin","originalSha256":"137813809fb97f678b63ff2497408e3ab7c4c2829295da6aa8625183e9d1cbc2","nativeWindow":[30700,34530],"originalOffset":20,"independentOriginalSeedAfterPoll":18029},
+    "originalWindowSha256": "9f2d10954494116026a15ed2df6faf4997b058dbfec17970d75753d7d8c40592",
+    "nativeWindowSha256": "b1caa64cf1a771cba7959e0694b557d06a7f1e77e774ea582434d209a282235e",
+    "repairedBytesByAddress": {"0x69":1234,"0x414":36,"0x423":539,"0x424":817,"0x433":36},
+    "rgbDifferences": {"32000":0,"32700":0,"33200":0,"33295":0,"33296":0,"33297":0,"33298":0,"33330":0,"33332":0,"33333":0,"33334":0,"34000":0,"34530":0},
+    "comparison": "All 3831 original records match between the power-on and seeded runs. All 2662 changed bytes equal the ROM value, including every corrected slot-frame or timer byte and all 1234 mask bytes. World/count/mask now match the ROM on all 3831 samples. In both Steelbeak doors all 5278 records now agree on progression; every other byte on those routes is unchanged. The $7C return still differs by one physical poll.",
+    "regression": "14 previous native endpoints retain their framebuffers. In 13 the entire buffer is identical. At the ending endpoint on the yield tape only $69 changes. Across 26 prior Windows playthroughs, 669/761 recorded states remain identical; the remaining 92 differ only in the corrected mask. The additional map playthrough matches the Editor at 36/36 states, door $7C at 62/62 and $7D at 49/49. 19 Editor contract groups pass. All 24 suite verdicts agree with the earlier build, with 19 result and 8 strict passes.",
+    "timerTrace": "The CPU visits $CA75, $CA77, $CA7C six cycles apart from first to last while $66 is negative, bypassing $EDF1. Observed on all 16 ordinary passes in $7C and all 40 in $7D measured from resumed original captures. A stale zone price remains in the native timing estimator; the CPU returns to $81E5 after an NMI on the late $7C pass. Traces zone-7c.csv and zone-7d.csv share the late seeds and short input tails preserved in the last-doors checkpoint. The timing fault remains open."
+  },
+  "lastDoors": {
+    "build": "build_0b7b54905c49",
+    "unity": "6000.6.10f1",
+    "manual": ["GAMES-134","GAMES-135"],
+    "evidence": "Art/Temp/GAMES-34/ship",
+    "preserved": "_incremental-20261129-GAMES-34-last-doors",
+    "reproduce": "Art/Tools/DarkwingResearch/README.xhtml#last-doors",
+    "pairing": "Original power-on and autosave-18029 captures match byte for byte in all four windows and all sampled images. Native poll N pairs with original N+originalOffset. Events are original physical polls minus that offset. Scores are HUD units. RGB differences count pixels on each sampled frame. Editor and Windows agree on every sampled state. For 7c the separate nativeReturnRequested and nativeControlRestored record the one-poll difference.",
+    "7a": {
+      "input":"Art/Playthroughs/megavolt-bonus-7a/input.bin", "sha256":"2b9d55329d1a2e375d84e075c010525be09b5fa1c4009fc1c62179cd8fdf3076", "polls":26399,
+      "originalInput":"Art/Playthroughs/megavolt-bonus-7a/original/input.bin", "originalSha256":"2394471f007d5bef76c24f4c56553d31d7eef0f92da50c5776d1be25b5bc0733", "originalPolls":26401, "originalOffset":2,
+      "window":[23481,26399], "nativeWindowSha256":"78827d19f6494778bcd60d917a3409209036c49d42626aea2092d72db77f103d", "originalWindowSha256":"76a4781a8ec6be7aa397290fd1b7cc3e7674174e0badb369a319241de46977f6",
+      "events":{"revealed":23628,"entered":23630,"timerStarted":24111,"returnRequested":25974,"controlRestored":26053,"scoreChanges":[[24111,218],[25281,219],[25412,220],[25501,225]],"returnPosition":[48,148],"checkpoint":0},
+      "scoredOutcomeMatched":true, "timedBuffers":{"nametable":1864,"OAM":1864,"palette":1864},
+      "matchingRecords":{"player":2919,"RNG_boss":2919,"HUD_score_lives":2902,"progress":2919,"active_objects":2918,"section_placements":2919},
+      "editorAndWindowsStates":54, "forcedCoreStates":36, "rgbSamples":21, "rgbDifferences":{}
+    },
+    "7b": {
+      "input":"Art/Playthroughs/megavolt-bonus-7b/input.bin", "sha256":"6547764267b663e2aed916cc01764c75ca2dfcd8221887b56b81a586bc091423", "polls":27662,
+      "originalInput":"Art/Playthroughs/megavolt-bonus-7b/original/input.bin", "originalSha256":"562138034d2292c2cd74dc36661b2ed34f5fafe93569aabb7688bed09952b827", "originalPolls":27664, "originalOffset":2,
+      "window":[25211,27662], "nativeWindowSha256":"cb2317125817ae1ce4fe283d93a39c66c958dbaaca16138559070c04bda3ad59", "originalWindowSha256":"ca01e161d4a4048eb8ab8c1bb99720f116b8d8c907644831ad6f3c1ce8305d4e",
+      "events":{"revealed":25254,"entered":25312,"timerStarted":25687,"returnRequested":27550,"controlRestored":27626,"scoreChanges":[[25687,218],[26130,219],[26671,224],[26904,229],[27080,234]],"returnPosition":[2608,372],"checkpoint":203},
+      "scoredOutcomeMatched":true, "timedBuffers":{"nametable":1864,"OAM":1864,"palette":1864},
+      "matchingRecords":{"player":2452,"RNG_boss":2452,"HUD_score_lives":2452,"progress":2452,"active_objects":1022,"section_placements":2452},
+      "editorAndWindowsStates":62, "forcedCoreStates":44, "rgbSamples":21, "rgbDifferences":{}
+    },
+    "7c": {
+      "input":"Art/Playthroughs/steelbeak-bonus-7c/input.bin", "sha256":"c270150b65b1f8187af0b59d88f835d8e4951034b6d62b6cae86efbec36052cd", "polls":37339,
+      "originalInput":"Art/Playthroughs/steelbeak-bonus-7c/original/input.bin", "originalSha256":"b4c94f5fdd37315debeb0bc4b7420447b9e31158af5bed0283e80ed9df9d6a9f", "originalPolls":37359, "originalOffset":20,
+      "window":[34518,37339], "nativeWindowSha256":"4dd394cef681082444a07bdbc6661a9f5cdecd0bd153f0d87d24252c7370c3cf", "originalWindowSha256":"1573ede865f9ec5fe689ac1facb79caeb5acfcae5bd1516d2f409728f4713c5e",
+      "events":{"revealed":34541,"entered":34570,"timerStarted":35051,"returnRequested":36915,"controlRestored":36994,"scoreChanges":[[35051,332],[35412,333],[36124,338],[36681,343]],"returnPosition":[48,148],"checkpoint":0},
+      "scoredOutcomeMatched":false, "nativeControlRestored":36993, "nativeReturnRequested":36914, "commonTimedPolls":1864, "commonTimedBuffers":{"nametable":1864,"OAM":1710,"palette":1864}, "timedBuffers":{},
+      "matchingRecords":{"player":2226,"RNG_boss":2334,"HUD_score_lives":2805,"progress":0,"active_objects":1867,"section_placements":2728},
+      "editorAndWindowsStates":62, "forcedCoreStates":38, "rgbSamples":22, "rgbDifferences":{"35050":43,"35051":43,"36914":258}
+    },
+    "7d": {
+      "input":"Art/Playthroughs/steelbeak-bonus-7d/input.bin", "sha256":"315c2d5b3bd6007269e49c14dc72fce6c87fc39fd7c0cb8de297850bfc69db4c", "polls":38185,
+      "originalInput":"Art/Playthroughs/steelbeak-bonus-7d/original/input.bin", "originalSha256":"aa65dff31d76da72e0665632b52cbe5ac050282729867a64c9f5c3e78ed2ca7a", "originalPolls":38205, "originalOffset":20,
+      "window":[35730,38185], "nativeWindowSha256":"e91ab7aedf32eec1639bc3aba92139b56e1b288d4cc4d2e4019fa41d20edaf05", "originalWindowSha256":"d3d7e446294e6d5cbd9c0b69333802f28567495fbaf46451c29b6e42db5345b2",
+      "events":{"revealed":35759,"entered":35760,"timerStarted":36135,"returnRequested":37998,"controlRestored":38068,"scoreChanges":[[36135,332],[36928,333]],"returnPosition":[2096,580],"checkpoint":13},
+      "scoredOutcomeMatched":true, "timedBuffers":{"nametable":1864,"OAM":1864,"palette":1864},
+      "matchingRecords":{"player":2456,"RNG_boss":2456,"HUD_score_lives":2439,"progress":0,"active_objects":2160,"section_placements":2456},
+      "editorAndWindowsStates":49, "forcedCoreStates":25, "rgbSamples":23, "rgbDifferences":{}
+    }
+  },
+  "chaser": {
+    "unity":"6000.6.10f1","build":"build_0b7b54905c49","executable":"Art/Build/GAMES-34-chaser-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceManifestSha256":"6379a7abab3b3b0019cbd45ba4ce411a5ab81a1f4254f25bd4b67cab11db6ec7","binaryManifestSha256":"81472bb7cac93b12fcc99b1b00c158656774ab0c84d72ac528c2a7933525ebc5",
+    "evidence":"Art/Temp/GAMES-34/chaser","preserved":"D:/Art/SW Code Zero Unity - Git Backups/_incremental-20261129-GAMES-34-chaser",
+    "source":"Enemy behavior $2B rises via fixed $F55E. Fixed $F93F takes the unsigned coordinate borrow on each axis for the quadrant and the low byte of each magnitude for its slope. Bank 6 $AA17..$AA3F indexes direction at $9F3C and velocity at $AA42/$AA52/$AA62/$AA72, increments status, then moves immediately via $8BDA. The prior port used the $B193 velocity family, set bit 1, and skipped the first move.",
+    "forest79":"Use the paired inputs and poll offset from forest. Expanded native polls 18028..20920 use 2893 original records starting after original autosave 18029. The 2373 overlapping records agree byte for byte with the power-on capture. At native poll 18342 the first chaser now moves to X low $89, with status $82, direction $05, X speed $01.62 and Y speed $00.92. For every one of the 2893 polls the sampled slot 15 bytes $040F..$059F at stride $10 match the original; 314 did in the previous build. All 17 sampled RGB images now match the original. In the 2373-poll door window all placements, player, progression and RNG match; 2356 HUD and 2077 active-object records match. All 1864 timed nametable, palette and OAM records match. The only 16 OAM differences in the expanded window are the two HUD tile numbers at polls 18898..18913 before the timer. Native $78 is byte-identical to the previous 3370 record capture.",
+    "expandedOriginalSha256":"d774e418cbe1cc02ca5b8830e2fd543db9bd43e5d2d7ecb85c52c4f3d2ade1ee","expandedNativeSha256":"514da198845901c1dc705fdb4d70e0475f75ea9c6020f00de1ab43055f122e76","nativeDoorWindowSha256":"8819df2b2775656dcb3c1b27ba03b10c2b55daa9930b421469c563f470267292",
+    "regression":"19 Editor contract groups pass, including all 16 angles, 3 multi-page vectors and a vertical screen crossing for $2B. 14 prior native endpoints match both the full 4384-byte record and framebuffer. Windows ran 22 routes and reproduced every final state. 527/534 sampled states are identical to the previous build; the seven changed samples are in forest $79. Editor and Windows match all 32 states there. Case-by-case verdicts on the 24-case suite are unchanged (19 result, 8 strict).",
+    "reproduce":"Art/Tools/DarkwingResearch/README.xhtml#forest-chaser"
+  },
+  "forest": {
+    "world":4,"boss":"Bushroot","manual":"GAMES-133","build":"build_2aa7899294a1","unity":"6000.6.10f1",
+    "evidence":"Art/Temp/GAMES-34/forest","preserved":"D:/Art/SW Code Zero Unity - Git Backups/_incremental-20261129-GAMES-34-shot",
+    "reproduce":"Art/Tools/DarkwingResearch/README.xhtml#forest-doors",
+    "pairing":"Each route uses separate TAS-4739M-Unity-yield and TAS-4739M-Mesen-seven prefixes. Native poll N pairs with original poll N+2 throughout both measured windows. Detour button bytes and all subsequent buttons are identical across engines. Both originals were captured from power-on and independently from the original autosave after 18029.",
+    "78":{
+      "input":"Art/Playthroughs/forest-bonus-78/input.bin","sha256":"b403d2d400311d2fe654b60d8058157b1cfd1f23b3ee8f3591cc7d87a8804484","polls":23696,
+      "originalInput":"Art/Playthroughs/forest-bonus-78/original/input.bin","originalSha256":"0850d869521d32541844c382d2286573edbf5d78af842ee87276897ca0c80718","originalPolls":23698,
+      "recipe":"Keep native polls through 20334 and original through 20336. Hold Right from native 20335 through 20926, releasing it at 20850..20856. Hold A for the first 18 of every 31 polls starting at 20398 through 20508; restart that cadence at 20523. Press B at 20874,20910,20914,20918,20922,20926. Append liquidator-bonus-74 from 3696 at native 20927.",
+      "nativeEvents":{"revealed":20887,"entered":20927,"timerStarted":21408,"scoreChanges":[[21968,173],[22522,178],[22658,179],[22858,180]],"initialScore":168,"returnRequested":23271,"controlRestored":23354,"position":[2864,180],"checkpoint":201},
+      "window":[20327,23696],"originalWindowSha256":"f3d40452440082741a120b4936ab887283d6277bf66434b3d46f2e835d5e4d81","nativeWindowSha256":"0781831a2b36804e517a297ec30996bc8636865c69b4325cb1b7d6c7bbc01c22",
+      "comparison":"3370 paired polls. All progression, RNG, HUD and placement records match, as do 3209 player and 2965 active-object records. Nametable, palette and OAM each match on all 1864 timed polls. 17/19 paired RGB samples match. The approach differs by 331 pixels at native 20430 and 13 at 20560. Editor and Windows agree on 34 sampled states."
+    },
+    "79":{
+      "input":"Art/Playthroughs/forest-bonus-79/input.bin","sha256":"34b0e25e5bee059f5c6b2925b9344307e8f1e1154946b66ba50aa18fc56568e4","polls":20920,
+      "originalInput":"Art/Playthroughs/forest-bonus-79/original/input.bin","originalSha256":"0bfb3ac9864ad11164382de9111c0263c9349feaf8fcda497a7e96baa21a1e22","originalPolls":20922,
+      "recipe":"Keep native polls through 18552 and original through 18554. On native 18553..18569 replace Right with Left, retain other buttons and add B at 18568. Append city-bonus-73 from 9170 at native 18570.",
+      "nativeEvents":{"revealed":18569,"entered":18570,"timerStarted":18945,"scoreChanges":[[20637,173]],"initialScore":168,"returnRequested":20808,"controlRestored":20891,"position":[48,180],"checkpoint":0},
+      "window":[18548,20920],"originalWindowSha256":"f9142ab590e5df18ec5a18bd4acfff0b49690037fc136700e0ce027ea85346ef","nativeWindowSha256":"968c0d37056b61422f0e1b7db84953bd1eeb67bef834ffc74eea0a15f4fd6beb",
+      "comparison":"2373 paired polls. All player, progression and RNG records match, as do 2356 HUD, 2332 placement and 107 active-object records. On 1864 timed polls nametable and palette always match, OAM matches on 1448. 13/17 paired RGB samples match. Approach polls 18553,18568,18569,18570 differ by 298,195,192,189 pixels. Editor and Windows agree on 32 sampled states."
+    }
+  },
+  "shot": {
+    "unity":"6000.6.10f1","build":"build_2aa7899294a1","executable":"Art/Build/GAMES-34-shot-Unity6000.6.10f1/DarkwingDuck.exe",
+    "sourceManifestSha256":"dafe70666dffb0309d041aeb672eb238e2fc51fc927e36a0e10eea98fe248537","binaryManifestSha256":"ae3e057aa8269323e420bcd03fbb06dd8fd5b1916d2882017308058474ffabf1",
+    "evidence":"Art/Temp/GAMES-34/shot","preserved":"D:/Art/SW Code Zero Unity - Git Backups/_incremental-20261129-GAMES-34-shot",
+    "source":"On controller poll 78146 of tower-bonus-76 the player moves to X=$000E before $CE39. The left shot spawns at $FFFF. $F51B moves it to $FFFB. At $EC03 both points skip the stores for $04/$05/$07/$08. The last player point left $05=$18 and Y=$007E. Camera $DA8D replaced $04 with movement delta $FE. $EC91 reads $06B0=$03, $EC98 reads $ECA9+$FE=$9D and returns $01. Bank 5 $807C then retires the offscreen slot. The prior port snapped it to $0002 and left a burst. The source and updated native behavior both take 680 cycles from bank 6 $82F0 to $8027.",
+    "controls":"Use the same physical track truncated at 78164. Move the single B pulse from 78146 to 78145 or 78147, retaining every other bit. In the 26 records at 78139..78164 all three runs match the original slot-4 position, animation, status, parameter and OAM. Each also matches all 18 RGB samples on 78144..78161. The previous build had 7/18 matching RGB on the canonical input and 18/18 on each neighbor. See boundary.json, original.csv, slots.csv and the per-variant traces. The 20 records after the short save were separately checked against the original cold window.",
+    "comparison":"On all 2806 polls of the canonical $76 window, OAM and palette now match the cold original; 2802 nametables and 2805 active-object records match. All 1864 timed polls match across NT, OAM and palette. The single active-object difference is slot 1, $0441 on 75980. The 15 prior RGB and 18 boundary RGB match original, Editor and Windows; Editor/Player have identical 48 sampled states. All 450 pre-existing Windows snapshot states on 20 routes and all 14 frozen core endpoint buffer/image pairs match the prior build. Both entire tower-77 core buffer streams are unchanged. 18 mission contract groups pass. The suite retains the same 19/24 RESULT and 8/24 STRICT verdicts case by case.",
+    "reproduce":"Art/Tools/DarkwingResearch/README.xhtml#collision-left-edge"
+  },
+  "tower": {
+    "world":3, "boss":"Moliarty", "manual":"GAMES-132", "unity":"6000.6.10f1", "build":"build_95676b693a74",
+    "executable":"Art/Build/GAMES-34-tower-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryManifestSha256":"dc38d43bd30544c256b446b84166c6f4e14c5bd208d218ffe51f3ef46eaa3365",
+    "sourceManifestSha256":"4c7c03351db3ceaa83af275bfbbe437b23e282ff70230b4c493df175b359f3ad",
+    "evidence":"Art/Temp/GAMES-34/tower", "preserved":"D:/Art/SW Code Zero Unity - Git Backups/_incremental-20261129-GAMES-34-tower",
+    "76":{
+      "input":"Art/Playthroughs/tower-bonus-76/input.bin", "sha256":"c95d6c4c58aae4520b1f407adc143643e6abf50f543cd0563e5e4bc9f1930651", "polls":78730,
+      "recipe":"Keep physical polls 1..75929 of 20261031T021326Z. Hold Left through 75960, add A on 75932..75950 and B on 75936..75937 and 75957. From 75961 append liquidator-bonus-74 beginning at poll 3696. Ordinary controls in both engines.",
+      "events":{"revealed":75940,"entered":75961,"timerStarted":76442,"scoreChanges":[[76442,174],[76998,179]],"returnRequested":78305,"controlRestored":78388,"position":[48,2996],"checkpoint":0},
+      "timedPolls":1864,"exactNametable":1864,"exactOam":1799,"exactPalette":1864,"exactOriginalRgbSamples":15,
+      "comparison":"tower76.json. Relative state groups cover physical polls 75925..78730. All mapped player, progression, RNG, HUD and placement records match, 2726/2806 active-object records match. The independent continuation uses the original's automatic state after poll 72119 from GAMES-114 replay1. Its first 3810 unmodified 4384-byte records agree with that cold recording. A separate run from power-on matches the continuation on all 2806 records in the measured window. All 15 RGB samples match the continuation, the C# core and the Windows Player.",
+      "originalWindowSha256":"fcb2e7b259a106bb806cdface5b53e916f99d7c55c64e13d841a1dbdcc91d95a"
+    },
+    "77":{
+      "input":"Art/Playthroughs/tower-bonus-77/input.bin","sha256":"b6e8bbec6c0cb356fec09baa9c75222a7e9d2876fb3c44f06ebda589030740eb","polls":33159,
+      "originalInput":"Art/Playthroughs/tower-bonus-77/original/input.bin","originalSha256":"2fa37e54e9205ee618a8b22be4733144108aaa198495a1f9e05d0b97c9c4f014","originalPolls":33179,
+      "recipe":"The already retimed speedrun approaches this tower on its sixth mission. Keep the Unity-yield prefix through 30803 and Mesen-seven through 30823. Thereafter the same controls apply to both: follow the native approach without B on 30804..30808 except B at 30807..30808. At native 30809 append city-bonus-73 from 9170. Native physical poll N pairs with original N+20 over the measured window. Two cold Mesen runs match every captured byte.",
+      "nativeEvents":{"revealed":30808,"entered":30809,"timerStarted":31202,"scoreChanges":[[31202,282],[31697,283],[32237,288]],"returnRequested":33065,"controlRestored":33148,"position":[1328,1972],"checkpoint":7},
+      "timedPolls":1864,"exactOam":1803,"exactPalette":1864,"nametableDifferentOffsets":[2041,2042,2043,2044,2045,2046],
+      "comparison":"tower77.json. 2366 paired records, all HUD, progression, placement and RNG groups match. Original and port have the same score events, timer and return position. 6 of 10 paired RGB samples match, including both rewards and the return. Six nametable attribute bytes differ on every timed poll. All other 2042 nametable bytes match on each. A single common controller trace from reset for this door remains unverified.",
+      "originalWindowSha256":"33d97a79bdc4a61258dfec765834b76fbadaef3e704c10d4fcf8f81b5dd0d4f1",
+      "alternateNative":"Art/Playthroughs/tower-bonus-77/return-held/input.bin", "alternateSha256":"e04389425015423b0ed6da3f288e4e7cccd17fca6e848509c48d2bf071ce62d6",
+      "alternate":"On entering at native poll 30809 append liquidator-bonus-75 from 1575. The old core threw on poll 33065 while resolving the timer. Original and corrected port award 282 to 283 to 288, restore control at the same relative poll. Original continued from its autosave after 18029, with all 12794 unmodified records matching the original cold prefix. See alt77.json. Windows and Editor matched all 32 snapshots on each of the two tower-77 inputs and all 30 on tower-76."
+    },
+    "sewerReturn":{
+      "session":"Art/Playthroughs/liquidator-bonus-75/input.bin","physicalPoll":3813,"scope":"Each variant has 4000 ordinary controller polls from reset. Replace polls 3730..3812 with the first byte below, then use the indicated byte on 3813 and zero for 3814..4000. shoot-pre also presses B on 3809. Button bytes and cycle counts are decimal.",
+      "columns":["variant","heldBefore","buttonsAt3813","sourceAndNativeCAFCtoCA43Cycles"],
+      "heldFixture":"Art/Playthroughs/liquidator-bonus-75/return-held/input.bin","heldSha256":"6b5823553a4991a4ddf5f11f50b5715f08596e1e85691dabb6cca2be01d484af",
+      "rows":[["held",8,136,1183],["edge",0,136,1183],["plain",0,128,1181],["idle",8,8,1121],["shoot",0,64,1498],["drop",0,4,1144],["combo",0,204,1558],["turnshot",0,66,1515],["shoot-pre",0,128,1161]],
+      "results":"75-return.json. Nine ROM and native replays restore control at 3896. Player pose/XY, world, entrance/return, checkpoint and bonus flag match for all 281 physical polls (3720..4000) in each. All 63 paired screenshots match. On poll 3835 three nametable bytes differ in all variants. The previous core threw on eight variants, including holding Up without a jump. The plain jump is a control."
+    },
+    "regression":"14 frozen endpoint buffer/image pairs unchanged. Prior Windows route snapshots identical (35 first-three, 53 ending, 151 across six previous doors). 18 Mission1Contracts groups pass, 19/24 fixture results and 8/24 strict. Separate four-mission recording ends in world 5 after four victories. When compared to the matching original state two polls later (23502), the current 23500 image is exact and the older liquidator build differed at 16568 pixels. Replaying the Unity-retimed controller bytes verbatim in Mesen ends in world 1.",
+    "reproduce":"See Art/Tools/DarkwingResearch/README.xhtml#tower-window. Relative records in a capture window run from 1. File names of screenshots and CSV polls keep their physical input indices."
+  },
+  "display": {
+    "unity": "6000.6.10f1", "build": "build_d6e528461f9c", "executable": "Art/Build/GAMES-34-display-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryManifestSha256": "cb98830b286d789172716eefe85e0d34de6ce5d906c5e299594560262edbddf7", "sourceManifestSha256": "cc4efa94f7b522080221235e3975bde9dc5e8b373976d5d748b931dff7ef28a8",
+    "evidence": "Art/Temp/GAMES-34/display", "preserved": "D:/Art/SW Code Zero Unity - Git Backups/_incremental-20261129-GAMES-34-display",
+    "clock": "One-based physical controller poll, cold input.bin. Original RGB PNGs compared to Windows replay PNGs and NES indices expanded using the Mesen palette. Counts are sampled frames, not whole-route image equivalence.",
+    "routeColumns": ["doorHex", "inputUnderArtPlaythroughs", "originalUnderArtTempGAMES34", "originalPngCount", "priorDifferent", "currentDifferent", "editorWindowsCoreSnapshots"],
+    "routes": [
+      ["70","bridge-bonus-70","ff-play-jump/original/replay1",21,6,0,28],
+      ["71","bridge-bonus-71","bridge-prizes/replay1",4,0,0,17],
+      ["72","city-bonus-72","city72-original/replay1",18,3,0,30],
+      ["73","city-bonus-73","d73-common9114-original/replay1",9,6,0,27],
+      ["74","liquidator-bonus-74","liquidator/74-follow-mesen/replay1",12,2,0,24],
+      ["75","liquidator-bonus-75","liquidator/75-cape0-11-mesen/replay1",13,1,0,25]
+    ],
+    "fullTimer": "All six routes match all 1864 timed polls in NT (2048 bytes), OAM (256) and palette (32). Scored prize and return events pass stand.py states --bonus-door --section-load. Additional mapped object/HUD fields outside that scope still differ.",
+    "scrollProbes": {"74":[3694,"C08B",4,"next poll software camera",6],"73":[9161,"C08B",185,"next poll software camera",187],"spriteLimit":"Eight covering OAM records selected per scanline before transparency and left clipping. At stationary poll 1575 of door 75, changes 13 pixels to original."},
+    "cityReturn": "Poll 11452, PC EE31/EE61, Y=28 A=2A (hex). Fresh collision-grid read selects sprite palette only. All 32 palette bytes match for polls 11454..11520 inclusive.",
+    "three": {"session":"20261031T021326Z", "polls":77688, "world":3, "completed":3, "maskCompleted":7, "windowsCoreSnapshots":35, "originalRgbExactPolls":[16024,40565,51131,51159,73062,74402,77688], "original":"Art/Temp/GAMES-114/mesen/replay1"},
+    "ending": {"session":"TAS-4739M-Unity-yield", "polls":43000, "world":11, "maskCompleted":63, "gameCompletedFlag":255, "windowsCoreSnapshots":53},
+    "regression": "Seven frozen endpoint buffer records (4384 bytes each) match the previous core. Six endpoint images match previous build, 16568 changed indices at the four-mission endpoint have no original screenshot comparison here. PpuVisibilityVerify.Run 983047, PauseAndDeath 1563, Mission1Contracts 18 groups. Suite 19/24 RESULT and 8/24 STRICT with the same verdicts case by case.",
+    "commands": "Use each route's preserved cold-boot original and input. For the video register probe see Art/Tools/DarkwingResearch/README.xhtml#games34-display. Compare each frame_N.png using python Art/Tools/DarkwingResearch/compare_frames.py ORIGINAL/frame_N.png Art/Temp/GAMES-34/display/win-DOOR/frame_N.png. Original probe logs are trace-{73,74,75}.csv and trace-zone-73.csv. windows-original.json records individual RGB counts. compare-DOOR.json also gives all state group counts and digests."
+  },
+  "manualCheck": "GAMES-129",
+  "rom": {"name": "Darkwing Duck (USA)", "sha256": "1271dce8678ffc261e2c05cc785ae53e29ac1f9ecf6265a4265bed825abb0a00"},
+  "inventory": {
+    "source": "extracted/levels.json objects[].source_offsets checked against the five iNES bytes for each placement. Bank 4 $8AB3[type*4+1] selects the behavior. Bank 1 $970C/$971A/$9728 select the entry, return and mode. All columns below are decimal. X and Y are source page*256 + low byte.",
+    "columns": ["world", "placement", "type", "behavior", "x", "y", "entry", "return", "mode"],
+    "rows": [
+      [0,12,27,112,1288,796,15,16,255], [0,27,28,113,2284,428,17,18,240],
+      [1,1,29,114,68,800,19,20,255], [1,38,89,115,1888,584,21,22,240],
+      [2,1,91,117,264,112,25,26,240], [2,55,90,116,2520,808,23,24,255],
+      [3,3,92,118,432,2848,27,28,255], [3,37,93,119,1864,1564,29,30,240],
+      [4,15,95,121,1480,20,33,34,240], [4,65,94,120,4304,372,31,32,255],
+      [5,2,96,122,568,28,35,36,255], [5,32,97,123,2968,304,37,38,240],
+      [6,19,98,124,1236,40,39,40,255], [6,31,99,125,2092,552,41,42,240]
+    ],
+    "verifiedRoundTripBehaviors": [112,113,114,115,116,117,118,119,120,121,122,123,124,125],
+    "verifiedRoundTripMeaning": "All 14 placements have a recorded reveal, entry, prize and playable return compared with the original. Individual timing, visual and manual results are listed by route."
+  },
+  "liquidator": {
+    "world":2, "humanCheck":"GAMES-131", "build":"build_b17ca44cd2be", "unity":"6000.6.10f1",
+    "executable":"Art/Build/GAMES-34-liquidator-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryManifestSha256":"28ffe6ba3ef3fa6b54c211d915abae0e1d2a5efa4eddba0a6080d17e7b594bce",
+    "checkpointBackup":"_incremental-20261129-GAMES-34-liquidator",
+    "inputSource":"TAS-4739M from power-on, followed by ordinary pad input. No save states, controller retiming or memory writes. Samples are taken before the one-based physical poll.",
+    "roomAddressing":"World 2 base $E018, row width 17 and 68 physical entries. Section $19 places grid cell 8 (room $16) at camera row 4, column 0. Section $17 places cell 6 (room $15) at camera row 0, column 0. Bank 7 $E394 supplies $22/$23 independently of $E39B/$E3A3. The previous port indexed cell 68 while preparing the first section and threw in RoomDecoder.World.CellAt. The early-button diagnostic 75-panel first failed immediately after poll 1687. The verified $75 route advances the panel later.",
+    "previousRuntimeOnVerified75Tape":{"lastCapturedPoll":1890,"exception":"System.IndexOutOfRangeException in RoomDecoder.World.CellAt via LevelTileMap.LoadRow"},
+    "runtimeChecks":{"unchangedEndpointRamNametableOamPaletteAndPixels":11,"threeMissionWindowsSnapshots":34,"threeMissionFinalPoll":77688,"threeMissionFinalMask":7,"endingWindowsSnapshots":53,"endingFinalPoll":43000,"endingStage":6,"gameCompletedFlag":255,"missionContractGroups":18,"suite":{"resultPassed":19,"strictPassed":8,"total":24,"executionErrors":0}},
+    "75":{
+      "session":"Art/Playthroughs/liquidator-bonus-75","input":"input.bin","frames":4000,"sha256":"e42d483bbd9a808eae7fb525d77bd28baff2107c70cb4a3a430f5dfd1fd1e3b9",
+      "approach":"At the high pipe turn left, drop through it with Down+A, hang and shoot left. In the timed room stay near the left side, jump and raise the cape.",
+      "events":{"revealed":1574,"entered":1575,"section":25,"returnSection":26,"timerStarted":1950,"scoreChanges":[[1950,0],[3402,5],[3526,6]],"returnRequested":3813,"controlRestored":3896,"position":[48,180],"checkpoint":0},
+      "sourceCapturesSha256":["1a78191b4ff9ac331020638954c6dccdf7675a7b493ba05287a34d40c5797c7f","26965978a1ffaf7c3a7f24789654c5cd62263d7ab4c14c01db5e0f62d66e918b"],"identicalFromPoll8Sha256":"d86b51bfcf2d938f3f359f432ee37454f130ff53f387632ccdb6f6a943cd3559","portSha256":"34ab1f766f59b73d523ca624418c95ed9a8ff0eb4f8f7fe19b184f4908a72280",
+      "comparison":{"range":[1535,4000],"player":2466,"rng":2466,"progress":2466,"hud":2466,"sectionPlacements":2466,"activeObjects":2465,"firstObjectDifference":[1594,"$0441"],"timedRange":[1950,3813],"exactNametableOamPalette":1864,"frames":2466,"sourcePngs":13,"windowsExactRgb":12,"differingPixels":{"1575":13},"editorAndWindowsSnapshotsEach":25},
+      "commands":[
+        "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Playthroughs/liquidator-bonus-75 --output Art/Temp/liquidator75-original --runs 2 --png 1574,1575,1680,1891,1950,2230,3000,3402,3526,3813,3831,3910,4000",
+        "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..4000 Art/Temp/liquidator75-port.csv 1,308,755,756,820,1094,1475,1537,1553,1573,1574,1575,1680,1891,1950,2230,3000,3402,3526,3812,3813,3831,3880,3910,4000 --session Art/Playthroughs/liquidator-bonus-75",
+        "python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/liquidator75-original/replay1/buffers.bin --port Art/Temp/liquidator75-port/buffers.bin --start 1535 --end 4000 --bonus-door 0x75 --section-load"
+      ]
+    },
+    "74":{
+      "session":"Art/Playthroughs/liquidator-bonus-74","input":"input.bin","frames":6465,"sha256":"4294b52dd2795616345d4a1a4ff732dd647de9cb9899935e7f2a4a66f59e5447",
+      "approach":"Ride the moving green platform towards the later gap, jump and shoot right over the wall. Jump, move and fire in the timed container room.",
+      "events":{"revealed":3689,"entered":3696,"section":23,"returnSection":24,"timerStarted":4177,"scoreChanges":[[4177,5],[4773,10],[4811,15],[5532,20],[5825,21]],"returnRequested":6040,"controlRestored":6111,"position":[1584,852],"checkpoint":197},
+      "sourceCapturesSha256":["3f1a3164942e9985a5744719eaebb390fa4fba3cb70d27f39e223b8d8bc92f3b","4ef3d4a39d1b26a3a8c5533a4c18a07dabc4cd2f9a83197520727663791c4201"],"identicalFromPoll8Sha256":"26fa7d8ae29748f0d7c339593c666ba0bc8113051343f4acf81b46f6e3bfcb5b","portSha256":"4227646fb969244bba9627762ec36499090ca6ece890ddebf62338f93694425f",
+      "comparison":{"range":[3655,6465],"player":2811,"rng":2811,"progress":2811,"hud":2794,"firstHudDifference":[4122,"$05BE"],"sectionPlacements":2811,"activeObjects":2415,"firstObjectDifference":[3715,"$0441"],"timedRange":[4177,6040],"exactNametableOamPalette":1864,"frames":2811,"sourcePngs":12,"windowsExactRgb":10,"differingPixels":{"3695":21926,"3696":17331},"editorAndWindowsSnapshotsEach":24},
+      "commands":[
+        "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Playthroughs/liquidator-bonus-74 --output Art/Temp/liquidator74-original --runs 2 --png 3695,3696,4112,4177,4773,4811,5532,5825,6040,6058,6170,6465",
+        "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..6465 Art/Temp/liquidator74-port.csv 1,308,755,756,820,1094,3517,3549,3670,3689,3695,3696,4112,4177,4773,4811,5532,5825,6039,6040,6058,6111,6170,6465 --session Art/Playthroughs/liquidator-bonus-74",
+        "python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/liquidator74-original/replay1/buffers.bin --port Art/Temp/liquidator74-port/buffers.bin --start 3655 --end 6465 --bonus-door 0x74 --section-load"
+      ]
+    },
+    "interpretation":"Both states commands return 1 for the remaining mapped-field differences. scoredBonus.matched is true on both. Each section in timedRoomBuffers has matchingFrames=1864. Both independent original runs match byte for byte from poll 8 and all requested PNGs match between original runs. Original vs Windows images differ at the three listed doorway polls."
+  },
+  "city73": {
+    "current": {
+      "unity": "6000.6.10f1", "build": "build_4f183e8712b4",
+      "executable": "Art/Build/GAMES-34-city-score-Unity6000.6.10f1/DarkwingDuck.exe",
+      "checkpointBackup": "_incremental-20261129-GAMES-34-yield",
+      "comparisonBaseline": "The portScores, comparison, barGrab and original checkpoint below describe the earlier build_e6ebccf3c254. The same city73 input and original captures are used here.",
+      "events": {"scoredBonusMatched": true, "score": [[9545,14],[9989,15],[10458,16],[11357,17]], "revealed":9162, "entered":9170, "returnRequested":11408, "controlRestored":11491, "returnPosition":[1584,692], "checkpoint":195},
+      "nativeBuffersSha256": "4ec0afaf98957f947e2a91255c5a67fce976e7b38150cb62e120bbe6572f339a",
+      "binaryManifestSha256": "b75b5a4f0e8894769015feff5aa0805f460a7d7e72d4b34e7af673de3021e046",
+      "mappedFields": {"range":[9145,11520], "total":2376, "player":2376, "rngBoss":2376, "hud":2376, "progress":2376, "sectionPlacements":2376, "activeObjects":2080, "firstActiveObjectDifference":[9189,"$0441",28,103]},
+      "timedPollsMatchingAllNametableOamPaletteBytes": {"70":[5252,7115,1864],"71":[8050,9912,1863],"72":[12863,14726,1864],"73":[9545,11408,1864]},
+      "rgbDifferentPixelsOf61440": {"9052":8852,"9114":8324,"9148":9632,"9162":10865,"9170":10643,"9545":0,"10500":0,"11408":0,"11520":23976},
+      "source": {"cyclesFeCfToCaBbAtPoll":{"7952":8908,"7971":9927,"7972":7747}, "playerCyclesAtSamePolls":[1837,3223,3228], "priorYield":246008524, "poll8262":{"accept":246044111,"handler":246044118,"returnPc":"FF11","publishedPpuCycles":1346,"resumedCommit":246049083}, "sectionEntry":"E388/E38D retains the section ID in $10 through the fade. The first blank cell uses those attribute bits."},
+      "traceReproduction": {"entry":"Art/Tools/DarkwingResearch/frame_timing.lua","TIMING_SESSION":"Art/Playthroughs/city-bonus-73","TIMING_PPU":"1","TIMING_EXTRA_PCS":"CAFC,C6B3,FF04,FEFF,CCEA,CA20","firstLast":[[7410,7980],[8150,8270]],"sha256":["9a074d919b017e97a24ab2b7b47eab04f642623b054d47c21d62109436b2d6fb","83343065ffa8422165b738bee4a10072ec86ea7267fa73aa81d7b66594b32183"]},
+      "runtimeChecks": {"windowsSnapshotsVsCore":{"70":28,"71":17,"72":30,"73":27},"editor73SnapshotsVsCore":27,"clockContract":[24,24],"missionContractGroups":[18,18],"suite":{"cases":24,"resultPassed":19,"strictPassed":8,"executionErrors":0}},
+      "regression": {
+        "frozenPhysicalTracks": {"identicalEndpointBytesAndPixelIndices":["three","four","tas","section11"],"differentEndpoint":["five","six","seven"],"quickByteComparisonBaseline":"Art/Playthroughs/TAS-4739M-Unity-ending/input.bin","quickByteDifferences":349,"firstAndLastDifference":[29064,30853]},
+        "three": {"session":"20261031T021326Z","finalPoll":77688,"clearedMask":7,"nextWorld":3,"matchingWindowsFramebuffers":34},
+        "ending": {"session":"Art/Playthroughs/TAS-4739M-Unity-yield","quickSha256":"e29d83ec9828bb740e9a39174473ea67fbfe4e7a9f1fc52f955dbbf458852392","readingSha256":"94672e23425b2b289ddebb7e69a90161409cd2133cb431279723ab6208bb0f2c","quickBytes":43000,"readingBytes":43180,"endingWorld":11,"endingStage":6,"gameCompletedFlag":255,"matchingWindowsFramebuffers":{"quick":53,"reading":68},"comparison":"Prior verified Windows run. Some nonvisible nametable bytes changed. The previous frozen six- and seven-mission pad tracks now stop progressing in world 3. Re-aligning the same source inputs to actual controller reads changes 349 physical input bytes on polls 29064..30853. The new tracks reach the ending from reset.","quickCommand":"dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- retime 12916 43000 Art/Research/DarkwingDuck/reference/tas-4739m-fceux222-lag.csv Art/Temp/recheck-yield-input.csv --session Art/Playthroughs/TAS-4739M","readingDerivation":"Keep the first 38593 bytes of the new quick tape. Append Art/Playthroughs/TAS-4739M-Unity-ending/read-dialogs.bin from offset 38593."}
+      }
+    },
+    "session": "Art/Playthroughs/city-bonus-73", "input": "input.bin", "polls": 11520,
+    "inputSha256": "958d96ff755da3d5e41a04c8b816d30d1f0c02f26441aaaffef43072a6a95d01",
+    "sourcePrefix": {"session":"20261019T212535Z","sha256":"510925941e2397b6d86aae459cbd4dde291a6574963a01b104f5f7d3b88a9100"},
+    "approach": "From reset, pass the Thunder pickup without replacing Arrow Gas. In the lower shaft fire right into the brick roof at poll 9052. Jump onto that arrow, leap left at 9114 and fire left at 9119 into the blue tower. From the second arrow jump right at 9153, switch to the ordinary gun at 9156 and shoot at 9160. No state loading or writes during either full original replay or the Unity replay.",
+    "original": {"completeIndependentRuns":2,"differingPowerOnPolls":[1,2,3,4,5,6,7],"identicalFrom8Sha256":"995a2760b153ef7b0a019d97e4db31029e44e2373a58bc54d3b171afedcac165","capturesSha256":["d08433bddeb727e1816c35da2b364a69d4cfd855934aca794b317556e717e8f9","1ff603f0233aed3ccd2dd4da17df8e7057c81d45a351703dc859fef3ecf92875"],"identicalPngsAcrossRuns":9},
+    "commonEvents": {"revealed":9162,"entered":9170,"entrySection":21,"returnSection":22,"checkpoint":195,"mode":240,"timerStarted":9545,"returnRequested":11408,"controlRestored":11491,"position":[1584,692]},
+    "originalScores": [[9545,14],[9989,15],[10458,16],[11357,17]],
+    "portScores": [[9545,14],[11357,15]],
+    "comparison": {"scoredBonusMatched":false,"capturedPortSha256":"9b79df3749f7e3bcc05c29ff2607aa855519b019c567f9732643739a43bdb94c","sample":"Pre-input. At 8262 both RNG states are C645C942. At 8263 Mesen repeats X and RNG while C# moves and RNG becomes E322E4A1. At 9545 eight nametable attribute bytes differ. The first in-room integer Y difference is at 9550. Entry, timer, return and checkpoint match, but motion, prizes and images remain open."},
+    "barGrab": {"input":"overhead.bin","sha256":"3c6d67779b1b0d87d7477d605d719b62f8497ba55e78350f953bffc4d43f0729","scope":"C# crash regression. Earlier first arrow at poll 9051 misses the route in Mesen. In C#, the timer expires while the hero grabs the overhead bar. The old fixed-price dispatch aborts at 11427, the corrected bank-7 $D6EB branch completes all 11520 polls.","sourceDispatchCycles":[[7103,2655],[7764,2613]],"scopedPortCaptureSha256":"a10edda2c83d45f585cabdbe78019df0393e84c9358a7caefac44b6afad2500f"},
+    "images": {"door":"games34-city/door-73.png","room":"games34-city/room-73.png","sourcePolls":[9162,10500]},
+    "unity": {"version":"6000.6.10f1","build":"build_e6ebccf3c254","exe":"Art/Build/GAMES-34-city-doors-Unity6000.6.10f1/DarkwingDuck.exe","binaryManifestSha256":"dd4ee149b8fb401f209fa780311273c8f6b5b398034d2125f8bd7d132554411c","validatedSnapshots":{"city73Player":18,"city73Editor":18,"overheadPlayer":30,"city72Player":30},"sevenPriorEndpoints":"All 4384 bytes and all 61440 pixel indices match the city72 baseline at each endpoint.","suite":{"result":19,"strict":8,"total":24,"passedContractGroups":18}},
+    "commands": {
+      "original": "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Playthroughs/city-bonus-73 --output Art/Temp/city73-original --runs 2 --png 9052,9114,9148,9162,9170,9545,10500,11408,11520",
+      "core": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..11520 Art/Temp/city73-port.csv 9052,9114,9148,9162,9170,9545,9989,10458,11357,11408,11491,11520 --session Art/Playthroughs/city-bonus-73",
+      "compare": "python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/city73-original/replay1/buffers.bin --port Art/Temp/city73-port/buffers.bin --start 9145 --end 11520 --bonus-door 0x73 --section-load",
+      "overhead": "In a fresh directory under Art/Temp, copy the recorded overhead.bin to input.bin. Run the core command with that directory as --session and a separate output CSV. Expect a complete run with the scopedPortCaptureSha256 above."
+    },
+    "manualCheck":"GAMES-130","checkpointBackup":"_incremental-20261129-GAMES-34-city73"
+  },
+  "city72": {
+    "session": "Art/Playthroughs/city-bonus-72", "input": "input.bin", "polls": 15150,
+    "inputSha256": "283ccb4cc90e2693e1bb173d1cd741e9c09e9546b65020936c98c10a7774ae86",
+    "sourcePrefix": {"session":"TAS-4739M","sha256":"f4c6593d11b5c21de5b651b3719acfa6c6435cb97374a901998471cb65bf9f79","identicalThrough":12221},
+    "approach": "From power-on. Stop on the first low awning, jump left onto the green roof, then fire left in the jump off its left edge. State is sampled before each physical input poll.",
+    "original": {"emulator":"Mesen","completeIndependentRuns":2,"captureBytesPerRun":66417600,"capturesSha256":["8736d4120f40cb319101b9beb45d912557c5f8b91dd632769b12096914f93512","3101f127f6cb4c9bca72dcf14aa63ca2a84497dd013ab9e38ba1f43d3fbd7b69"],"differingPowerOnPolls":[1,2,3,4,5,6,7],"identicalFrom8Sha256":"98e6e1253ec31174341f119ea8d55720d7f1ed86f0ca079091f60631197d6b1c","identicalPngsAcrossRuns":18},
+    "events": {"revealed":12353,"entered":12369,"world":1,"entrySection":19,"returnSection":20,"mode":255,"checkpoint":0,"timerStarted":12863,"scores":[[12863,111],[13504,116],[13672,121],[14241,122],[14308,123],[14705,124]],"returnRequested":14726,"controlRestored":14809,"position":[48,948],"scoreAfterReturn":124},
+    "loader": "Bank 7 $EA3A (room 0) and $EAD6 (decoded room) return to $E70B. The column writer uses the last block at $0140 even for room 0. In the city room, the first 63 hidden nametable differences persisted from poll 12807 through the timer before the fix. All 2048 nametable bytes now match throughout each measured timed bonus.",
+    "nametableMatchingPolls": {"city72":{"range":[12863,14726],"matching":1864,"total":1864},"bridge70":{"range":[5252,7115],"matching":1864,"total":1864},"bridge71":{"range":[8050,9912],"matching":1863,"total":1863}},
+    "port": {"sha256":"fade04bb109c606171b43b6d52919d400fff68bfcf5a504cddccb7bb58bf6da0","range":[12335,14840],"total":2506,"player":2506,"rngBoss":2506,"hudScoreLives":2506,"progress":2506,"sectionPlacements":2506,"activeObjects":2097,"activeObjectFirstDifference":[12388,"$0441"],"oamPaletteRange":[12352,14809],"oamPaletteMatching":2458,"fullNametableMatchingInThatRange":2391},
+    "samplePolls":[12352,12353,12368,12369,12798,12863,12900,13503,13504,13672,14241,14308,14705,14725,14726,14809,14840,15150],
+    "images": {"exactRgb":15,"total":18,"differentPixels":{"12368":55,"12369":82,"14725":15},"door":"games34-city/door-72.png","firstPickup":"games34-city/prize-72.png"},
+    "unity": {"editorVersion":"6000.6.10f1","build":"build_05f519812db2","exe":"Art/Build/GAMES-34-city-bonus-Unity6000.6.10f1/DarkwingDuck.exe","binaryManifestSha256":"d64f57e022e0f0c40c7d41b8fd695e5b912195b2cad7598ec9a77fbf014f126f","windowsSnapshots":{"city72":30,"bridge70":28,"bridge71":17},"suite":{"result":19,"strict":8,"total":24,"passedContractGroups":18},"regression":"Seven route-end framebuffers, exported RAM, OAM and palette matched the previous build. Six also retained identical nametables. The seventh route's ending differs in 62 nonvisible nametable bytes at poll 43000; equivalence to the original of those bytes remains unverified."},
+    "commands": {
+      "original": "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Playthroughs/city-bonus-72 --output Art/Temp/city72-original --runs 2 --png 12352,12353,12368,12369,12798,12863,12900,13503,13504,13672,14241,14308,14705,14725,14726,14809,14840,15150",
+      "core": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..15150 Art/Temp/city72-port.csv 1,308,755,756,820,1094,5396,6158,6487,10795,11557,11896,12352,12353,12368,12369,12798,12863,12900,13503,13504,13672,14241,14308,14705,14725,14726,14809,14840,15150 --session Art/Playthroughs/city-bonus-72",
+      "compare": "python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/city72-original/replay1/buffers.bin --port Art/Temp/city72-port/buffers.bin --start 12335 --end 14840 --bonus-door 0x72 --section-load",
+      "expected": "scoredBonus.matched is true. Wider active-object differences produce exit code 1."
+    },
+    "editorReplay": {"realScene":"Packages/su.learn.codezero/Scenes/DarkwingMain.unity","polls":15150,"snapshotsComparedToCore":30,"checks":["world","hero position and state","physical nametables","OAM","palette","framebuffer"]},
+    "manualCheck": "GAMES-130", "checkpointBackup":"_incremental-20261129-GAMES-34-city72"
+  },
+  "bridge70": {
+    "session": "Art/Playthroughs/bridge-bonus-70", "file": "input.bin",
+    "inputSha256": "ebac5665e00ca99612fb0de897f40759fcd328ecbd8e63802f40ee9640d44470", "frames": 7550,
+    "sourcePrefix": {"session": "20261031T021326Z", "identicalThrough": 4752},
+    "boundary": "Power-on, one byte per physical NES input poll, state sampled before consuming the byte. No memory or state injection.",
+    "originalBuffersSha256": "bacdb7bb311fc600eefdf093183e3794a5cb340cc303db827e3c66df2118993b",
+    "coreBuffersSha256": "f0f6406b3eb39357347f9af2e64766f67f00767ecc62a20151b898e5bb2fd056",
+    "events": {"revealed":4763,"entered":4771,"entrySection":15,"returnSection":16,"mode":255,"deathCheckpoint":0,"timerStarted":5252,"scores":[[5252,1],[5603,2],[5959,3]],"returnRequested":7115,"controlRestored":7190,"position":[48,884]},
+    "source": "Bank 4 $8040 reads placement pointers past the bridge's 51 extracted records. It selects byte index 105 at room scroll $0100/$00. On the first room poll after staging, cursors are 105/104. $8054 not taken on wrap preserves Z for $8056. Bank 1 $93F6 clears the health of each falling container. Bank 6 $8B9A uses the currently loaded $0600 collision page for its falling reward.",
+    "mappedMatches": {"range":[4770,7190],"total":2421,"player":2421,"rngBoss":2421,"hud":2421,"progress":2421,"sectionPlacements":2421,"activeObjectFields":2420,"activeObjectFirstDifference":[4790,"0441"],"palette":2421,"oam":2421,"nametable":424},
+    "images": {"samples":21,"equalRGB":[4950,5169,5187,5198,5252,5485,5600,5602,5603,6400,7114,7115,7186,7200,7550],"differentPixels":{"4762":10747,"4763":9085,"4770":10709,"4771":9075,"5958":34,"5959":16},"roomMemory":"68 differing physical bytes on the unshown first nametable at sampled room polls 5252 through 7115."},
+    "control": {"file":"wait.bin","inputSha256":"d5cd33c3b82bc9584677d280ebb8b24837d1be6a4f36a66b354d34affd015210","originalBuffersSha256":"422791c0bcce3f32792b5289cb39eeea6eeb12a6cbf8554eaa02578d6ee70266","roomScore":1,"returnRequested":7115,"notes":"No shots in the timed room. A separate stationary shooting trial also returned without an increase in score."},
+    "unity": {"version":"6000.6.10f1","build":"build_7be4c74fd394","executable":"Art/Build/GAMES-34-both-doors-Unity6000.6.10f1/DarkwingDuck.exe","editorSnapshots":28,"playerSnapshots":28,"playerBridge71Snapshots":17,"sectionRespawnLastPoll":10450,"previousRouteFinals":7,"suiteCases":24,"suiteResultPassed":19,"suiteStrictPassed":8,"passedContractGroups":18},
+    "captures": [4762,4763,4770,4771,4950,5169,5187,5198,5252,5485,5600,5602,5603,5958,5959,6400,7114,7115,7186,7190,7200,7550],
+    "checkpointBackup":"_incremental-20261129-GAMES-34-containers",
+    "commands": {
+      "original":"python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Playthroughs/bridge-bonus-70 --output Art/Temp/containers-original --runs 1 --png 4762,4763,4770,4771,4950,5169,5187,5198,5252,5485,5600,5602,5603,5958,5959,6400,7114,7115,7186,7200,7550",
+      "core":"dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..7550 Art/Temp/containers-core.csv 4762,4763,4770,4771,4950,5169,5187,5198,5252,5485,5600,5602,5603,5958,5959,6400,7114,7115,7186,7190,7200,7550 --session Art/Playthroughs/bridge-bonus-70",
+      "compare":"python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/containers-original/replay1/buffers.bin --port Art/Temp/containers-core/buffers.bin --start 4730 --end 7240 --bonus-door 0x70 --section-load",
+      "expected":"scoredBonus.matched is true. Wider mapped groups include a transient sprite difference. The command reports exit 1 for that difference."
+    }
+  },
+  "route": {
+    "session": "Art/Playthroughs/bridge-bonus-71",
+    "input": "input.bin",
+    "inputSha256": "61cc507d455436bb42b0c363becb4c1a7567e4dff72fbd3de6c82a1972dc255b",
+    "sourcePrefix": {"session": "20261031T021326Z", "sha256": "ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6", "identicalThroughAtLeast": 7424},
+    "frames": 10251,
+    "boundary": "One-based NES poll from power-on, captured before consuming that poll's controller byte. No CPU memory writes or state injection.",
+    "events": {"revealed": 7648, "entered": 7688, "entrySection": 17, "returnSection": 18, "mode": 240, "deathCheckpoint": 193, "timerStarted": 8049, "scores": [[8049,7],[9321,12],[9502,13]], "returnRequested": 9912, "returnDescriptorApplied": 9930, "controlRestored": 9983, "position": [2096,340]},
+    "originalBuffersSha256": "f6944ab4986a961d47b7ac95d42319a386b92980c8422d0f66c3c3fa4a67e616",
+    "coreBuffersSha256": "748f1b422d306b0729583c57093167abcf07de2410bdab0dee2eb6f0375ddc9b",
+    "coreWithPlacementCursorExportSha256": "a25f9839fbe719cac9f6ef4aad3969ea54cfdfd907d702c79c00c17e03c618f0",
+    "captures": [7647,7648,7687,7688,7705,7706,7707,7800,7970,7990,8049,8050,8109,8120,8500,9000,9321,9502,9911,9912,9930,9983,10251],
+    "matchingOriginal": {"range": [7687,9983], "total": 2297, "positionState": 2297, "entryModeReturnCheckpoint": 2297, "timer": 2297, "score": 2297, "palette": 2297, "oam": 2276, "physicalNametable": 347, "exactRGB": [8050,8500,9000,9912]},
+    "graphicsLimits": "Transient sprite differences occur during materialization, polls 8020..8047. Background memory differs during the panel write and retains 80 differing bytes in the second nametable in the bonus room. Four sampled room pictures match all 61440 RGB pixels. The states command returns exit 1 for the broader mapped fields; scoredBonus.matched is true.",
+    "controls": {
+      "wait": {"file": "wait.bin", "sha256": "5c46491d33a7a031b8c19b594ef6af616fdf35ff109ec2296706671d5bb6e99a", "frames": 10251, "score": 7, "returned": 9983},
+      "fall": {
+        "file": "fall.bin", "sha256": "fd3f4b9f9d0dfa8cbad3af16cf50270d5c1aaddb1b21392f87484067d3c4ce32", "frames": 10450,
+        "death": 8079, "modeCleared": 8080, "checkpointControl": 8152, "checkpoint": 193,
+        "repeatRespawn": {
+          "previousLastCorePoll": 9024, "verifiedLastCorePoll": 10450, "controlRestored": 9071,
+          "at9025": {"originalInterruptedPc": "811B", "forwardReverse": [25,24], "activePlacements": []},
+          "at9026": {"forwardReverse": [28,23], "slot14PlacementBehavior": [26,15], "slot15PlacementBehavior": [25,14]},
+          "range": [9024,10450], "matchingSectionPlacementStates": 1427, "matchingMappedPlayerStates": 1427, "matchingAllActiveObjectFields": 1427, "matchingHudStates": 1391, "firstHudDifference": [9027,"05BA",124,0], "matchingPalettes": 1427, "matchingPhysicalNametables": 1419, "matchingFullOams": 0,
+          "rgbDifferencesOf61440": {"9100": 7034, "10100": 3358},
+          "limits": "The snapshots at 9100 and 10100 differ even though all visible OAM entries match. The 22 scheduler phases can straddle stores into an inactive slot. Its exported preparation fields reflect the writes all candidates completed. The section continuation covers the forward scan through initial index/coordinate stores.",
+          "sourceBuffersSha256": "e131ccdf4e5b84513273f423347573ba50d45faa4ee70cf5f2c6d9c80df778c4",
+          "coreBuffersSha256": "7d212c8a89e0894aa2fac945fca1822815a1714d83535ccc2a4b724992018249",
+          "build": "build_5fabd44e4300", "unity": "6000.6.10f1",
+          "executable": "Art/Build/GAMES-34-respawn-Unity6000.6.10f1/DarkwingDuck.exe", "windowsSnapshots": 18,
+          "checkpointBackup": "_incremental-20261129-GAMES-34-respawn"
+        }
+      }
+    }
+  },
+  "unity": {"version": "6000.6.10f1", "build": "build_06e6d7f812e2", "executable": "Art/Build/GAMES-34-bonus-Unity6000.6.10f1/DarkwingDuck.exe", "scene": "Packages/su.learn.codezero/Scenes/DarkwingMain.unity", "windowsAndEditorSnapshotsEach": 29, "cameraRGB": {"poll": 8500, "equalPixels": 61440}, "previousRouteFinals": 7, "suite": {"cases":24,"resultPassed":19,"strictPassed":8}, "passedContractGroups":18},
+  "storage": {"checkpoint": "_incremental-20261129-GAMES-34-bridge", "base": "_incremental-20261129-GAMES-128-dialog"},
+  "commands": {
+    "original": "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Playthroughs/bridge-bonus-71 --output Art/Temp/bonus-original --runs 1 --png 8050,8500,9000,9912",
+    "core": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..10251 Art/Temp/bonus-port.csv 8050,8500,9000,9912 --session Art/Playthroughs/bridge-bonus-71",
+    "compare": "python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/bonus-original/replay1/buffers.bin --port Art/Temp/bonus-port/buffers.bin --start 7420 --end 10000 --bonus-door 0x71",
+    "fallSetupPowerShell": ["New-Item -ItemType Directory 'Art/Temp/bonus-fall-input'", "Copy-Item -LiteralPath 'Art/Playthroughs/bridge-bonus-71/fall.bin' -Destination 'Art/Temp/bonus-fall-input/input.bin'"],
+    "fallOriginal": "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Temp/bonus-fall-input --output Art/Temp/bonus-fall-original --runs 1 --png 9100,10100",
+    "fallCore": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- buffers 1..10450 Art/Temp/bonus-fall-core.csv 9024,9025,9026,9071,9100,10100,10450 --session Art/Temp/bonus-fall-input",
+    "fallCompare": "python Art/Tools/DarkwingResearch/stand/stand.py states --original Art/Temp/bonus-fall-original/replay1/buffers.bin --port Art/Temp/bonus-fall-core/buffers.bin --start 9024 --end 10450 --section-load"
+  }
+}

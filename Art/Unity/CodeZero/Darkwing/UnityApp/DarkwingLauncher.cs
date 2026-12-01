@@ -162,12 +162,15 @@ namespace Darkwing.UnityApp
             public int[] captures;
             public string output;
             public bool captureAtStart; // poll boundary used by stand.py; default preserves older after-step captures
+            public bool hashFrames;
             public bool realtime;
         }
         [System.Serializable] public sealed class ReplayState
         {
             public int frame, gameFrame, phaseFrames, world, x, y, state, scrollX, scrollY, chr0, chr1, ctrl, mask;
             public int completed, maskCompleted, scoreUnits, livesLeft, livesRight, bossDamage;
+            public int endingStage, gameCompletedFlag;
+            public long inputPollCount;
             public string phase, framebuffer, nametable, palette, oam, slots;
         }
         [System.Serializable] public sealed class ReplayResult
@@ -177,9 +180,11 @@ namespace Darkwing.UnityApp
             public ReplaySpec input;
             public ReplayState[] states;
             public ReplayState final; // after every recorded input byte has actually been consumed
+            public string framebufferSha256, rgbPalette;
         }
         private ReplaySpec _replay;
         private int _replayFrame;
+        private System.Security.Cryptography.IncrementalHash _frameHash;
         private readonly System.Collections.Generic.List<ReplayState> _replayStates = new System.Collections.Generic.List<ReplayState>();
         private string _lastPhase;
         public bool ReplayFinished => _replay != null && _replayFrame >= _replay.frames;
@@ -192,7 +197,12 @@ namespace Darkwing.UnityApp
                 throw new System.IO.InvalidDataException("Invalid button replay");
             Directory.CreateDirectory(_replay.output);
             File.Delete(Path.Combine(_replay.output, "route.json"));
+            _frameHash?.Dispose();
+            _frameHash = _replay.hashFrames ? System.Security.Cryptography.IncrementalHash.CreateHash(
+                System.Security.Cryptography.HashAlgorithmName.SHA256) : null;
         }
+
+        private void OnDestroy() => _frameHash?.Dispose();
 
         private string ReplaySlots()
         {
@@ -216,9 +226,28 @@ namespace Darkwing.UnityApp
             AdvanceFrame(in pad);
             if (!_replay.captureAtStart) CaptureReplayState(f);
             if (ReplayFinished)
+            {
+                byte[] digest = _frameHash?.GetHashAndReset();
+                _frameHash?.Dispose();
+                _frameHash = null;
                 File.WriteAllText(Path.Combine(_replay.output, "route.json"), JsonUtility.ToJson(new ReplayResult {
-                    editor=Application.isEditor, input=_replay, states=_replayStates.ToArray(), final=ReadReplayState(f)
+                    editor=Application.isEditor, input=_replay, states=_replayStates.ToArray(), final=ReadReplayState(f),
+                    framebufferSha256=digest == null ? null : System.BitConverter.ToString(digest).Replace("-", "").ToLowerInvariant(),
+                    rgbPalette=digest == null ? null : ReplayPalette()
                 }));
+            }
+        }
+
+        private static string ReplayPalette()
+        {
+            var rgb = new byte[64 * 3];
+            for (int i = 0; i < 64; i++)
+            {
+                rgb[i * 3] = Palette[i].r;
+                rgb[i * 3 + 1] = Palette[i].g;
+                rgb[i * 3 + 2] = Palette[i].b;
+            }
+            return System.Convert.ToBase64String(rgb);
         }
 
         private ReplayState ReadReplayState(int f)
@@ -226,10 +255,13 @@ namespace Darkwing.UnityApp
             var p = _game.Player; var ppu = _game.Ppu;
             return new ReplayState {
                 frame=f, gameFrame=(int)_game.Frame, phase=_flow == null ? "DirectWorld" : _flow.Stage.ToString(),
+                inputPollCount=_game.InputPollCount,
                 phaseFrames=_flow == null ? 0 : _flow.PhaseFrames,
                 world=_flow == null ? WorldId : _flow.World.CurrentWorld,
                 completed=_flow == null ? 0 : _flow.World.CompletedCount,
                 maskCompleted=_flow == null ? 0 : _flow.World.CompletedMask,
+                endingStage=_flow == null || _flow.Stage != GameFlow.Phase.Ending ? 0 : _flow.EndingStage,
+                gameCompletedFlag=_flow == null ? 0 : _flow.World.GameCompletedFlag,
                 scoreUnits=p.ScoreUnits, livesLeft=p.EnergyColLeft, livesRight=p.EnergyColRight,
                 bossDamage=BossBehaviors.DamageAccum,
                 x=p.X, y=p.Y, state=p.State, scrollX=p.ScrollX, scrollY=(p.ScrollYRow << 8) | p.ScrollY,
@@ -242,6 +274,7 @@ namespace Darkwing.UnityApp
 
         private void CaptureReplayState(int f)
         {
+            _frameHash?.AppendData(_game.Framebuffer);
             string phase = _flow == null ? "DirectWorld" : _flow.Stage.ToString();
             bool capture = System.Array.IndexOf(_replay.captures, f) >= 0;
             if (capture || phase != _lastPhase)

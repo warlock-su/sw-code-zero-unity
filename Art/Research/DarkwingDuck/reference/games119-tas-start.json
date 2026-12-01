@@ -1,0 +1,60 @@
+{
+  "issue": "GAMES-119",
+  "date": "2026-11-29",
+  "previousCheckpoint": "games118-mission4.json",
+  "workingTreeBase": "476336e5b88b873a01cba8cc11b80c22c30c7e5e",
+  "referenceRoute": {
+    "session": "Art/Playthroughs/TAS-4739M",
+    "inputSha256": "f4c6593d11b5c21de5b651b3719acfa6c6435cb97374a901998471cb65bf9f79",
+    "polls": 38650,
+    "nativeSha256": "7ca11621e6a32d055f62162e6c6af91088d6c8c263146a5862a8e9ae4b000131",
+    "mesenSha256": "69cc5d5fd27f43bf07adc8a426c029b1d6399a2abc78fb303e44f065c13607d4",
+    "mesenEvidence": "Mission2-Wolfduck/Art/Temp/ZERO-73/full/replay1/buffers.bin. Original reproducibility metadata in that worktree's Art/Playthroughs/TAS-4739M/reference/replay_full_2runs.json.",
+    "dialogPortSource": "GAMES-53, Git 763428537d3d421e6373ae160f53d3142696757e. Current resident input owner passes the edge byte $14 from $C197. The $AA2B RTS skips the next animation walk.",
+    "mapPoll": 820,
+    "world2SelectionPoll": 857,
+    "heroXYAndStateVsMesenMatchingRange": [8,4227],
+    "firstHeroXYOrStateDifference": 4228,
+    "firstMissingBoltPlatformAttachment": 4185,
+    "cause": "At poll 4184 the original collision page byte $06E2 is $33. The bolt probes X=$0D20 at Y=$03C0. The fully decoded next column returns class 0, while the previous physical page column at X=$0B20 has class 3. The original bolt sticks and the player later jumps from it.",
+    "completedMissionsOnTasInThisBuild": 0,
+    "contactTrace": {"originalFrame":3676,"capture":"Art/Temp/GAMES-119/contact-original/writes.csv","sha256":"3b1047f81d40612f7249b261c02e514248781f863606e9cfbad2582cfae3874c","writes":["$50=06 at the $CCEA side contact","$51=0F","$7C=3C","$05B8=83","$50=01 at $CE36"]}
+  },
+  "threeMissionRoute": {
+    "inputSha256": "ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6",
+    "nativeSha256": "9409f0ca79ed0db23902f20e9cfd0c4070cfe5b2f5bfcb124f621a16e0558c92",
+    "matchedMesenPollRange": [8,77688],
+    "fields": ["hero X/Y", "$50", "$31/$38/$69", "$95", "$FA-$FD", "$E4-$E7", "$05B2/$05B4/$05B6/$05B8"],
+    "previousDifferentHeartSamplesNowEqual": 843,
+    "fourOtherRecordings": {"polls":165914,"differentPollsForTheseFieldsComparedToGames118":0}
+  },
+  "endingReference": {
+    "source": "FCEUX 2.2.2, USA ROM, derivative of the original TAS, one power-on run",
+    "derivation": "Append 6500 FM2 records |0|........||| after all 38650 original records using the source newline convention. Re-import with stand.py fm2 and replay with stand.py fceux as documented in games118-mission4.json. Compare the original prefix byte for byte.",
+    "fm2Sha256": "362238c3b8aadeaa03b56d3167af87e6b9611813e76cb5c1f23ab5030a905a82",
+    "inputSha256": "7b13b8dab6f2ce3a84819bd9a2a50c0ca0aca8928a579554e29863e9d3a57418",
+    "buffersSha256": "500ebd2b0b6f5cd8039c1b915f8086c8a230d020970e2cd27f7910406beeff75",
+    "prefixIdenticalToBothOriginalCaptures": true,
+    "latchedInputsMatchedAll45150": true,
+    "scene0BEnteredAt": 38681,
+    "gameCompletedFlag65SetFFAt": 40338,
+    "lastPoll": 45150,
+    "finalScene": 11,
+    "finalFlag65": 255
+  },
+  "unity": {
+    "editor": "6000.6.10f1",
+    "build": "build_1e1f94d22572",
+    "executable": "Art/Build/GAMES-119-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryManifestSha256": "ca3d2d211dd5ec67ddd12bff52b7978d042d4e6f9a3a7cd79b0cb30926db8c62",
+    "gameAssemblySha256": "80fddb88773b50d42438431611138747e0869deaa1d6da7e9907e64001ba7534",
+    "errors": 0, "warnings": 2, "suitePassed": 19, "suiteStrictPassed": 8, "suiteCases": 24,
+    "playerVsNative": {
+      "threeMissionRecording": {"inputPolls": 77688, "stateSamples": 34, "framebuffers": 22, "differences": 0},
+      "tas4739M": {"inputPolls": 38650, "stateSamples": 34, "framebuffers": 18, "differences": 0},
+      "comparedFields": ["world", "completed", "maskCompleted", "x", "y", "state", "scrollX", "scrollY"],
+      "threeMissionRgbVsMesen": {"16024": 61440, "40565": 57039, "51159": 61440, "73062": 61440, "74402": 61440, "77688": 61440},
+      "pixelsPerImage": 61440
+    }
+  }
+}

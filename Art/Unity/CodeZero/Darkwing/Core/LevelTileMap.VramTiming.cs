@@ -9,7 +9,7 @@ namespace Darkwing.Core
         public bool NativeQueueRoom(int gridIndex, out byte[] tiles, out byte[] meta, out byte[] attributes)
         {
             if (GridByte(gridIndex) == 0) { tiles = null; meta = null; attributes = null; return false; }
-            return TryGetRoom((gridIndex % _world.RowWidth) * 32, gridIndex / _world.RowWidth, out tiles, out meta, out attributes);
+            return TryGetRoom(gridIndex, out tiles, out meta, out attributes);
         }
     }
 }

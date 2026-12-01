@@ -18,10 +18,14 @@ namespace Darkwing.Core
             }
         }
 
-        public static int PublicationCycles(in Publication work, long handlerCycle)
+        public static int PublicationCycles(in Publication work, long handlerCycle, bool cReferencePolling = false)
         {
             if ((work.BlankDepth | work.Bracket) != 0) return 27;
-            int cycles = 50 + 4 + 513 + (int)((handlerCycle + 55) & 1);
+            // The C runtime's generated STA $4014 executes CYC(4) before nes_io_write,
+            // whose DMA penalty tests that post-store cycle. The hardware helper prices
+            // the same instruction boundary from the following instruction's cycle.
+            int dmaParityCycle = cReferencePolling ? 54 : 55;
+            int cycles = 50 + 4 + 513 + (int)((handlerCycle + dmaParityCycle) & 1);
             cycles += work.Stream1C == 0 ? 6 : 18 + DescriptorCycles(0x80, work.ReadDescriptor);
             cycles += work.Stream1D == 0 ? 6 : 18 + DescriptorCycles(0x58, work.ReadDescriptor);
             cycles += work.Text19 == 0 ? 6 : 16 + DescriptorCycles(0, work.ReadDescriptor);

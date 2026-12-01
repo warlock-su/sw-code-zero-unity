@@ -113,7 +113,7 @@ namespace Darkwing.Core
 
         /// <summary>The NMI DMA: copy the $0200 shadow the last walk composed into the live
         /// sprite buffer. Called once per frame, before the HUD is laid out.</summary>
-        public void PublishToOam() => System.Array.Copy(_shadow, _ppu.Oam, 256);
+        public void PublishToOam() => _ppu.DmaFromPage(_shadow, 0);
 
         public void ResetShadow()
         {
@@ -140,7 +140,7 @@ namespace Darkwing.Core
         public void SeedShadow(byte[] oam, int offset)
         {
             System.Array.Copy(oam, offset, _shadow, 0, 256);
-            System.Array.Copy(oam, offset, _ppu.Oam, 0, 256);
+            PublishToOam();
         }
 
         /// <summary>Model one record's survivorship across a screen change. $C21E only writes the
@@ -222,11 +222,9 @@ namespace Darkwing.Core
         /// it; PublishToOam models that. Proven by a hypothesis scan over gold_contact and
         /// gold_jump (Art/Temp/oam_lag.js): 622/622 and 631/631 object records byte-exact with
         /// content=f-1 plus HUD placement from RAM[f].$95, and 0 for every other pairing.</summary>
-        public void RunFrame(byte parity)
+        public void RunFrame(byte parity, bool useBank4Tables = false)
         {
-            // Direct callers are resident $F89A/$8000 walks (intro, card, pause,
-            // clear). Only the mission-tail entry selects the arena's bank 4.
-            UseBank4Tables = false;
+            UseBank4Tables = useBank4Tables;
             BeginFrameWalk(parity);
             FinishWalk();
         }

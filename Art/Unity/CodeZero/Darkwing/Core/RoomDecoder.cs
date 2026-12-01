@@ -13,6 +13,9 @@ namespace Darkwing.Core
     public sealed class RoomDecoder
     {
         private readonly byte[] _bank0, _bank1, _bank7, _levelSets;
+        internal byte[] Bank1Data => _bank1;
+        internal byte ProbeMask(byte quadrant) => _bank7[0x2CA9 + quadrant];
+        internal byte RowPaletteMask(int serviceMode, int row) => _bank7[0x2A16 + (serviceMode | (row & 3))];
 
         public RoomDecoder(byte[] bank0, byte[] bank1, byte[] bank7, byte[] levelSets)
         {

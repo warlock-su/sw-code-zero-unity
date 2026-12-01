@@ -7,14 +7,17 @@ namespace Darkwing.Core
         public int LastPlayerDispatchCycles { get; private set; } = -1;
         public string PlayerDispatchTimingUnsupported { get; private set; }
         public Func<bool> TimingAudioQueueAccepts;
+        internal Func<bool> TimingNextAudioSlotEmpty;
         public Func<bool> TimingRenderingBlanked;
         internal byte HookLatchForTiming => _hookLatch;
+        internal int VictoryYieldCycles { get; private set; } = -1;
         /// <summary>Diagnostic parts of the last state-01 price: [0] $CCBA side, [1] $F2D7.</summary>
         public readonly int[] TimingParts = new int[4];
 
         private void BeginPlayerDispatchTiming(byte held, byte pressed)
         {
             BeginCardContinuationTiming();
+            VictoryYieldCycles = -1;
             int cycles;
             string reason;
             bool supported;
@@ -22,8 +25,10 @@ namespace Darkwing.Core
                 supported = TryMeasureGround00IncludingJumpCycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
             else if (State == 1)
                 supported = TryMeasureAir01Cycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
-            else if (State == 4)
-                supported = TryMeasureState04Cycles(held, pressed, out cycles, out reason);
+            else if (State is 4 or 0x0D or 0x0E)
+                supported = TryMeasureState040DCycles(held, pressed, out cycles, out reason);
+            else if (State == 6)
+                supported = TryMeasureHurt06Cycles(out cycles, out reason);
             else if (State == 0x0B || State == 0x10)
                 supported = TryMeasureAirborne0BCycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
             else if (State == 2)
@@ -34,6 +39,15 @@ namespace Darkwing.Core
                 supported = TryMeasureCarried13Cycles(held, pressed, TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
             else if (State == 0x09)
                 supported = TryMeasureWorldEntryFall09Cycles(TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
+            else if (State == 0x12)
+                supported = TryMeasureEntryFall(TimingAudioQueueAccepts?.Invoke(), out cycles, out reason);
+            else if (State == 0x15)
+                supported = MeasureVictoryDispatch(out cycles, out reason);
+            else if (State == 0x0F)
+            {
+                cycles = StateDispatchCycles()+6; // $D837 RTS while the defeated boss falls
+                reason = null; supported = true;
+            }
             else
             {
                 supported = false;
@@ -50,6 +64,45 @@ namespace Darkwing.Core
                 LastPlayerDispatchCycles = -1;
                 PlayerDispatchTimingUnsupported = reason;
             }
+        }
+
+        private bool MeasureVictoryDispatch(out int cycles, out string reason)
+        {
+            cycles = -1;
+            reason = null;
+            if (_victoryWait != 0)
+            {
+                if (_victoryWait == 1) cycles = 2 + 2 + 6 + 2 + 3 + 6; // $FF02 → $DA6B → $CA43
+                else VictoryYieldCycles = 2 + ScrollBranch(0xFF03, 0xFEFF, true) + 6 + 49;
+                return true;
+            }
+            var slot = Objects.Slots[0];
+            bool initialize = (slot.StateLow & 15)==0;
+            int anim = initialize ? 0x12 : slot.AnimNumber;
+            int work = StateDispatchCycles()+4+2+(initialize ? 2+2+6+20+6 : 3)+4+2;
+            if (anim!=0x2D)
+            {
+                work+=2+2;
+                if (anim==0x11) { VictoryYieldCycles=work+3+2+6+6+49; return true; }
+                var motion=new ActorMotion { X=X,Y=Y,YFrac=YFrac,YVelInt=YVelInt,YVelFrac=YVelFrac };
+                work+=2+2+3+2+3+2+6+ActorMotionTiming.IntegrateYDown(ref motion)+6+ActorMotionTiming.Gravity(ref motion,GravityFrac);
+                var probe=new ActorProbeTiming(this,TileMap,streamedCollision:true);
+                byte floor;
+                try { work+=6+probe.MeasureProbe(X,motion.Y,6,3,out floor,true)+3+2; }
+                catch (NotSupportedException e) { reason=e.Message; return false; }
+                if (floor!=3) { cycles=work+3+6; return true; }
+                if (TimingAudioQueueAccepts==null) { reason="$DA45 victory sound queue"; return false; }
+                cycles=work+2+6+ActorMotionTiming.SnapUp(ref motion,probe.LastPointY&15)
+                    +2+3+2+6+20+2+6+ResetResidentTiming.SoundEnqueue(TimingAudioQueueAccepts())+3*(2+4)+6;
+                return true;
+            }
+            work+=3; // $DA18 → $DA58
+            bool lastFrame = slot.AnimFrame == 0x2B;
+            work += 4 + 2 + ScrollBranch(0xDA5D, 0xDA57, !lastFrame);
+            if (lastFrame) work += 4 + 2 + ScrollBranch(0xDA64, 0xDA57, slot.AnimTimer != 4);
+            if (lastFrame && slot.AnimTimer == 4) VictoryYieldCycles = work + 2 + 6 + 6 + 49;
+            else cycles = work + 6;
+            return true;
         }
 
         public readonly struct PlayerDispatchCost
@@ -120,7 +173,6 @@ namespace Darkwing.Core
                 horizontal += ScrollBranch(0xF262, 0xF29A, true) + 6;
                 horizontal += 3 + 2 + ScrollBranch(0xF2A1, 0xF2A6, true) + 4 + 2 + 5 + 6;
                 result = new PlayerDispatchCost(wrapper, dispatch, vertical, ceiling, horizontal, pair, side, points);
-                TimingEmptyProbePoint(nextX, nextY, 5, out _, true);
                 return true;
             }
             catch (NotSupportedException exception)
@@ -134,6 +186,14 @@ namespace Darkwing.Core
         /// the $F74E geometry unless the player is in state $0B.</summary>
         private int TimingRejectedHorizontalPair(int x, int y)
         {
+            int cycles = TimingHorizontalPair(x, y, out int penetration);
+            if (penetration >= 0) throw new NotSupportedException("F744 side actor contact");
+            return cycles;
+        }
+
+        private int TimingHorizontalPair(int x, int y, out int penetration, ObjectSystem.Slot afterimage = null)
+        {
+            penetration = -1;
             var partner = Objects.Slots[1];
             int cycles = 2 + 2 + 2 + 4 + ScrollBranch(0xF619, 0xF646, !partner.Active);
             bool rejected = !partner.Active;
@@ -156,7 +216,7 @@ namespace Darkwing.Core
             cycles += 2 + 3 + 2;
             for (int slot = 2; slot < 16; slot++)
             {
-                var state = Objects.Slots[slot];
+                var state = slot == 5 && afterimage != null ? afterimage : Objects.Slots[slot];
                 bool skip = !state.Active;
                 cycles += 4 + ScrollBranch(0xF729, 0xF747, skip);
                 if (!skip)
@@ -174,8 +234,8 @@ namespace Darkwing.Core
                     cycles += 3 + 2 + ScrollBranch(0xF739, 0xF747, State == 0x0B);
                     if (State != 0x0B)
                     {
-                        cycles += 3 + 6 + TimingSideGeometry(x, y, state, out bool hit) + 3;
-                        if (hit) throw new NotSupportedException("F744 side actor contact");
+                        cycles += 3 + 6 + TimingSideGeometry(x, y, state, out penetration) + 3;
+                        if (penetration >= 0) return cycles + 2 + 3 + 2 + 6; // $F742 BCC / JMP $F7DE / SEC / RTS
                         cycles += ScrollBranch(0xF742, 0xF747, true);
                     }
                 }
@@ -207,7 +267,7 @@ namespace Darkwing.Core
                 + 2 + ScrollBranch(0xEBB6, 0xEBE3, false) + 2 + ScrollBranch(0xEBBA, 0xEBDB, false) + 6;
         }
 
-        private int TimingEmptyProbePoint(int x, int y, int point, out int pointRow, bool inertNativeExtra = false)
+        private int TimingEmptyProbePoint(int x, int y, int point, out int pointRow)
         {
             int offsetX = TimingPointX[point], offsetY = TimingPointY[point];
             int readX = 4 + (((0x19 + point) > 255) ? 1 : 0);
@@ -238,8 +298,8 @@ namespace Darkwing.Core
             bool sameCameraPage = (pointY - ((ScrollYRow << 8) | ScrollY) & 0xFF00) == 0;
             cycles += 3 + 2 + 3 + 3 + 3 + ScrollBranch(0xEC56, 0xEC6D, sameCameraPage);
             if (!sameCameraPage) throw new NotSupportedException("EC58 out-of-camera/clamped probe");
-            byte rawClass = _tiles.TypeAt(pointX, pointY);
-            if (rawClass != 0 && (!inertNativeExtra || rawClass >= 3))
+            byte rawClass = ReadPlayerCollision(pointX, pointY);
+            if (rawClass != 0)
                 throw new NotSupportedException("EB52 nonzero raw collision class " + rawClass + " point=" + point + " x=" + pointX.ToString("X4") + " y=" + pointY.ToString("X4"));
             cycles += 71;
             bool highNibble = (lowY & 0x10) != 0;

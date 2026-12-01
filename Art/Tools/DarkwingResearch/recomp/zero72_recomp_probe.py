@@ -5,6 +5,7 @@ import argparse
 import csv
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import subprocess
@@ -99,8 +100,9 @@ static void probe_row(const char *event, nes_cpu *c, uint16_t pc, uint64_t cycle
 }
 
 void nes_probe_pc(nes_cpu *c, uint16_t pc) {
-    if (pc == 0xC000 || pc == 0xC114 || pc == 0xC2DE || pc == 0xCAD8 ||
-        pc == 0xCADF || pc == 0xCABB || pc == 0x8000 || pc == 0x81E5)
+    if (pc == 0xC000 || pc == 0xC0A1 || pc == 0xC0DC || pc == 0xC0F6 ||
+        pc == 0xC114 || pc == 0xC2DE || pc == 0xCAD8 || pc == 0xCADF ||
+        pc == 0xCABB || pc == 0x8000 || pc == 0x8003 || pc == 0x81E5)
         probe_row("pc", c, pc, c->cycles);
 }
 ''')
@@ -133,8 +135,10 @@ void nes_probe_pc(nes_cpu *c, uint16_t pc) {
     replace_once(source / "tools/nesrecomp/recompiler.py",
         '            out.append(f"{head} /* {a:04X}: {raw:<8}  {disasm(insn)} */")\n',
         '            out.append(f"{head} /* {a:04X}: {raw:<8}  {disasm(insn)} */")\n'
-        '            if (win.bank, a) in {(7, 0xC000), (7, 0xC114), (7, 0xC2DE),\n'
+        '            if (win.bank, a) in {(7, 0xC000), (7, 0xC0A1), (7, 0xC0DC),\n'
+        '                                 (7, 0xC0F6), (7, 0xC114), (7, 0xC2DE),\n'
         '                                 (7, 0xCAD8), (7, 0xCADF), (7, 0xCABB),\n'
+        '                                 (3, 0x8000), (3, 0x8003),\n'
         '                                 (5, 0x8000), (5, 0x81E5)}:\n'
         '                out.append(f"    nes_probe_pc(c, 0x{a:04X});")\n')
 
@@ -210,6 +214,74 @@ def route_records(data: bytes, stride: int, frames: int) -> dict:
         raise ValueError("Incomplete or invalid RAM records")
     ram = b"".join(data[i * stride:i * stride + 2048] for i in range(frames))
     return route_summary(ram, frames)
+
+
+EXPORTED_GAMEPLAY_FIELDS = tuple(sorted({
+    0x50, 0x51, 0x95, 0x9A, 0x14, 0x16, 0x52, 0x56, 0x7C, 0x53, 0x54,
+    0x5F, 0x60, 0x61, 0x98, 0x9B, 0x3B, 0xED, 0xEE, 0xEF, 0x31,
+    0x38, 0x69, 0x6B, 0xFC, 0xFD, 0xFA, 0xFB, 0x25, 0x22, 0x23,
+    0x1F, 0x28, 0x20, 0x2B, 0x2F, 0x6D, 0x5B, 0x5E4, 0x5E6,
+    *range(0xE4, 0xE8), *range(0x140, 0x150),
+    *(a for base in range(0x400, 0x5B0, 0x10) for a in range(base, base + 16)),
+    *range(0x5C4, 0x5CE, 2),
+}))
+
+
+def compare_ram_data(reference, native, reference_stride: int, native_stride: int,
+                     first: int, last: int, fields=EXPORTED_GAMEPLAY_FIELDS,
+                     max_events: int = 30, samples=()) -> dict:
+    """Compare an explicit inclusive window of pre-input RAM, never sparse audio fields."""
+    fields, samples = tuple(fields), tuple(samples)
+    if (reference_stride < 2048 or native_stride < 2048 or first <= 0 or last < first or
+            max_events < 0 or not fields or len(set(fields)) != len(fields) or
+            any(type(a) is not int or not 0 <= a < 2048 for a in fields) or
+            len(set(samples)) != len(samples) or
+            any(type(p) is not int or not first <= p <= last for p in samples)):
+        raise ValueError("Invalid RAM comparison range, fields or samples")
+    if len(reference) % reference_stride or len(native) % native_stride:
+        raise ValueError("Incomplete/extra bytes in RAM record input")
+    reference_records, native_records = len(reference) // reference_stride, len(native) // native_stride
+    if last > reference_records or last > native_records:
+        raise ValueError("Truncated RAM record input")
+    different_records = 0
+    events = []
+    for poll in range(first, last + 1):
+        r, n = (poll - 1) * reference_stride, (poll - 1) * native_stride
+        diffs = [{"address": f"{a:03X}", "reference": f"{reference[r + a]:02X}",
+                  "native": f"{native[n + a]:02X}"}
+                 for a in fields if reference[r + a] != native[n + a]]
+        if diffs:
+            different_records += 1
+            if len(events) < max_events:
+                events.append({"poll": poll, "diffs": diffs})
+    sample_rows = []
+    for poll in samples:
+        r, n = (poll - 1) * reference_stride, (poll - 1) * native_stride
+        sample_rows.append({"poll": poll,
+            "reference": {f"{a:03X}": f"{reference[r + a]:02X}" for a in fields},
+            "native": {f"{a:03X}": f"{native[n + a]:02X}" for a in fields}})
+    return {"range": [first, last], "referenceRecords": reference_records,
+            "nativeRecords": native_records, "fields": [f"{a:03X}" for a in fields],
+            "comparedValues": (last - first + 1) * len(fields),
+            "differentRecords": different_records, "firstEvents": events, "samples": sample_rows}
+
+
+def compare_ram_files(reference: Path, native: Path, reference_stride: int, native_stride: int,
+                      first: int, last: int, fields, max_events: int, samples, output: Path) -> None:
+    output = output.resolve()
+    if not output.is_relative_to(ROOT / "Art/Temp") or output.exists():
+        raise ValueError("Comparison output must be a NEW file in assigned Art/Temp")
+    with reference.open("rb") as rf, native.open("rb") as nf:
+        with mmap.mmap(rf.fileno(), 0, access=mmap.ACCESS_READ) as r, \
+                mmap.mmap(nf.fileno(), 0, access=mmap.ACCESS_READ) as n:
+            result = compare_ram_data(r, n, reference_stride, native_stride,
+                                      first, last, fields, max_events, samples)
+    result.update(reference=str(reference), native=str(native),
+                  referenceStride=reference_stride, nativeStride=native_stride,
+                  referenceSha256=digest(reference), nativeSha256=digest(native))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(json.dumps(result))
 
 
 def busy_lags(data: bytes, stride: int, frames: int) -> dict:
@@ -475,7 +547,26 @@ def selftest() -> None:
             pass
         else:
             raise AssertionError("invalid summary records accepted")
-    print(json.dumps({"result": "PASS", "converterControls": 258, "routeControls": 5, "lagControls": 7, "summaryControls": 5}))
+    ref, port = bytearray(3 * 2048), bytearray(3 * 4384)
+    for i in range(3):
+        ref[i * 2048 + 0x25] = port[i * 4384 + 0x25] = 0x85
+    ref[2048 + 0x25], port[4384 + 0x25] = 0x85, 0x87
+    port[2 * 4384 + 0x10] = 0xFF  # outside the selected/exported set: must not leak into the diff
+    found = compare_ram_data(ref, port, 2048, 4384, 1, 3, (0x25, 0x140))
+    assert found["differentRecords"] == 1 and found["comparedValues"] == 6
+    assert found["firstEvents"] == [{"poll": 2, "diffs": [
+        {"address": "025", "reference": "85", "native": "87"}]}], "deliberate mismatch not detected exactly"
+    assert compare_ram_data(ref, port, 2048, 4384, 3, 3, (0x25, 0x140))["differentRecords"] == 0
+    for bad_ref, bad_port, selected in ((ref[:-1], port, (0x25,)), (ref, port, (0x25, 0x25)),
+                                        (ref, port[:-1], (0x25,))):
+        try:
+            compare_ram_data(bad_ref, bad_port, 2048, 4384, 1, 3, selected)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid RAM comparison accepted")
+    print(json.dumps({"result": "PASS", "converterControls": 258, "routeControls": 5,
+                      "lagControls": 7, "summaryControls": 5, "ramDiffControls": 6}))
 
 
 def main() -> None:
@@ -514,8 +605,25 @@ def main() -> None:
     summary.add_argument("records", type=Path)
     summary.add_argument("--stride", type=int, choices=(2048, 4384), required=True)
     summary.add_argument("--frames", type=int, required=True, help="explicit complete-record prefix length")
+    ramdiff = sub.add_parser("ramdiff", help="Compare explicitly exported pre-input gameplay RAM fields")
+    ramdiff.add_argument("reference", type=Path)
+    ramdiff.add_argument("native", type=Path)
+    ramdiff.add_argument("--reference-stride", type=int, choices=(2048, 4384), required=True)
+    ramdiff.add_argument("--native-stride", type=int, choices=(2048, 4384), required=True)
+    ramdiff.add_argument("--range", type=int, nargs=2, required=True, metavar=("FIRST", "LAST"))
+    ramdiff.add_argument("--fields", type=lambda text: int(text, 16), nargs="+",
+                         help="hex RAM addresses; default is the stand's explicit gameplay export set")
+    ramdiff.add_argument("--max-events", type=int, default=30)
+    ramdiff.add_argument("--samples", type=int, nargs="+", default=[],
+                         help="polls whose selected reference/native values are included even when equal")
+    ramdiff.add_argument("--output", type=Path, required=True)
     sub.add_parser("selftest")
     args = parser.parse_args()
+    if args.command == "ramdiff":
+        compare_ram_files(args.reference, args.native, args.reference_stride, args.native_stride,
+                          *args.range, args.fields or EXPORTED_GAMEPLAY_FIELDS,
+                          args.max_events, args.samples, args.output)
+        return
     if args.command == "summary":
         raw = args.records.read_bytes()
         result = route_records(raw, args.stride, args.frames)

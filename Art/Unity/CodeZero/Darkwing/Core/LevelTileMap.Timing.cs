@@ -44,14 +44,12 @@ namespace Darkwing.Core
             if ((uint)gridIndex >= (uint)_world.Grid.Length)
                 throw new NotSupportedException("EA36 grid index outside decoded world");
             if (GridByte(gridIndex) == 0) return 11;
-            int cell = gridIndex % _world.RowWidth;
-            int sourceRow = gridIndex / _world.RowWidth;
-            if (!TryGetRoom(cell * 32, sourceRow, out _, out byte[] meta, out _))
+            if (!TryGetRoom(gridIndex, out _, out byte[] meta, out _))
                 throw new NotSupportedException("EA36 room unavailable");
             int cycles = 6 + 6 + 7 + (_world.SetBank >= 6 ? 4 : 3) + 61 + 55;
             cycles += 5 + (_world.Id == 6 ? 2 : 3);
             if (_world.Id == 6)
-                throw new NotSupportedException("EA36 world 6 checkpoint-dependent tileset");
+                cycles += 3 + 2 + (FinalArenaTiles ? 2 + 2 + 3 : 3); // $EA44-$EA4C
             cycles += 25 + 55;
             int macroRow = (macroIndex >> 3) & 7;
             int macroColumn = macroIndex & 7;

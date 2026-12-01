@@ -1,0 +1,63 @@
+{
+  "issue": "GAMES-128",
+  "date": "2026-11-29",
+  "previous": "games128-ending.json",
+  "revision": "476336e5b88b873a01cba8cc11b80c22c30c7e5e plus local changes",
+  "unity": "6000.6.10f1",
+  "build": "build_853024708104",
+  "player": "Art/Build/GAMES-128-dialog-Unity6000.6.10f1/DarkwingDuck.exe",
+  "scene": "Packages/su.learn.codezero/Scenes/DarkwingMain.unity",
+  "inputs": "Art/Playthroughs/TAS-4739M-Unity-ending/meta.json",
+  "evidenceRoot": "Art/Temp/GAMES-128",
+  "manifest": {"path": "win-dialog", "binaryFiles": 346, "sourceFiles": 798, "errors": 0, "warnings": 7,
+    "binaryManifestSha256": "da3bc31f2f5a771a370725c83f058e389f56d5d4bc559bf146ebdf4a4a431e23",
+    "sourceManifestSha256": "a3a567187f2c76fb645fba8430d1bc3d286e6eee22bfc3623dc154d26d0b468c"},
+  "convention": "One-based samples before the indicated physical input poll. On both paired routes the port entered the ending 20 polls ahead of Mesen. Apply that same offset throughout, including both panel transfers.",
+  "original": {
+    "quick": "mesen-ending-confirm/replay1",
+    "reading": "dialog-read-original/replay1",
+    "readingSeed": "Art/Temp/GAMES-124/original-a/replay1/home/SaveStates/Darkwing Duck (USA)_11.mss",
+    "readingInputSha256": "e4ce77e016bf0db40479e83f75ef3e80402f2ed8e24c4d496c37f2f87a0f431d",
+    "readingInput": "From the cold recording keep physical polls 36060..38613, then neutral through 43200 with one A every 200 polls from 38840 through 41840. The 2575 pre-input records through poll 38634 match the independently checked fast reference, 4384 bytes per record.",
+    "interrupts": "During the bank-2 $8000 tile loops Mesen sampled mask 0 at quick polls 38631 and 38652 (PC $8039 and $802E). Without the two Start presses the second such sample is at 39058, PC $803D. CHR requests are published by $C047/$C050 at the following eligible NMI."
+  },
+  "quick": {
+    "route": "player-dialog-quick/route.json",
+    "startPressed": [38614,38635],
+    "steelbeakDefeated": 38278,
+    "completionFlag": {"windows": 40323, "mesen": 40343},
+    "identicalRGBPairs": 11,
+    "mesenPhysicalPollsCompared": [38633,38634,38654,38655,38686,38971,39200,39850,40300,41200,43000],
+    "finalTwoComparedAtSamePhysicalPoll": true,
+    "nativeToOriginal": "World, all 256 OAM bytes and the full 32-byte palette match at 4390 consecutive pairs on original polls 38611..43000."
+  },
+  "reading": {
+    "route": "player-dialog-reading/route.json",
+    "bothPagesOfEachPanel": true,
+    "finalFlag": 255,
+    "nativeToOriginal": "World, OAM and palette match at all 4590 pairs on original polls 38611..43200. All text positions in the three dialogue rows, excluding the blink tile at $22FE, match on 838 consecutive polls (38633..39470).",
+    "rgb": "24/30 pairs match all 61440 RGB pixels with the same 20-poll shift. At 38750, 38838, 39039, 39040, 39439 and 39440 the 24 differing pixels all belong to the $22FE blinking prompt. It uses the free-running NMI counter.",
+    "promptSamePhysicalClock": "The marker tile matches in all 304 shared waiting polls on the unshifted clock: 38725..38810, 38910..39005, 39170..39214, 39332..39408."
+  },
+  "editor": {
+    "route": "editor-dialog-quick/route.json",
+    "gameView": "editor-dialog-quick/game-view.png",
+    "snapshotsIdenticalToWindows": 53,
+    "finalGameViewDimensions": [256, 240],
+    "finalGameViewPixelsIdenticalToMesen": 61440
+  },
+  "regressions": {
+    "previousInputsReplayed": 7,
+    "previousFinalStatesIdentical": 7,
+    "earlierProfiles": "On the six routes ending before the finale, every captured picture and all final states matched the previous build. The one differing field at the title switch is CHR1, now 24 at 755 (786 on the human recording) and 25 on the following poll, matching the original.",
+    "windowsVsCore": "49 ending images matched; the final sampled images, 2 KiB physical nametables, OAM and palette also matched across all seven previous inputs.",
+    "seededSuite": {"cases": 24, "resultPassed": 19, "strictPassed": 8, "executionErrors": 0},
+    "contractGroupsPassed": 18
+  },
+  "reproduce": {
+    "quickTrack": "dotnet run --project Art/Tools/DarkwingResearch/cost/reached_body_aggregate.csproj -c Release -- retime 12916 43000 Art/Research/DarkwingDuck/reference/tas-4739m-fceux222-lag.csv Art/Temp/recheck-ending-input.csv --session Art/Playthroughs/TAS-4739M",
+    "readingOriginal": "python Art/Tools/DarkwingResearch/stand/stand.py replay Art/Temp/GAMES-128/dialog-read-original --runs 1 --output Art/Temp/recheck-ending-original --state \"Art/Temp/GAMES-124/original-a/replay1/home/SaveStates/Darkwing Duck (USA)_11.mss\" --png 2574,2691,7041 --timeout 155",
+    "finalRGB": "python Art/Tools/DarkwingResearch/compare_frames.py Art/Temp/GAMES-128/mesen-ending-confirm/replay1/frame_6941.png Art/Temp/GAMES-128/player-dialog-quick/frame_43000.png"
+  },
+  "scope": "The 20-poll offset already exists before the first ending panel. Hidden nametable bytes during bulk transfers are not cycle-exact. Audio, secrets, strict fixtures and human playthrough coverage remain open."
+}

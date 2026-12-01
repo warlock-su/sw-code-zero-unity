@@ -31,6 +31,10 @@ namespace Darkwing.Core
         public readonly ObjectSystem Objects;
         public readonly PlayerCore Player;
         public ITileMap Tiles;                          // $EB52 probe backend
+        public byte[] PaletteMirror = new byte[32];     // $0300-$031F, assigned by DarkwingGame
+        internal Action<byte> ApplySpitterPalette;      // $ABDB, offset in bank 6's $AC20 table
+        public System.Func<byte, byte> LoadBackgroundPalette; // $C2F9: returns the last loaded byte (bg[15])
+        public System.Action<byte> SetPaletteUploadFlag;       // direct STA $18 sites
         public System.Action<int> Sfx;                  // $F84E/$F850 sites
         /// <summary>$B315 fired: the host's end-of-mission event (GameFlow → $D838).</summary>
         public System.Action BossDefeated;
@@ -64,17 +68,18 @@ namespace Darkwing.Core
         }
 
         /// <summary>
-        /// $CE39 commit, called by DarkwingGame.Step immediately after the player's state
-        /// machine (the original writes the slot there, before the bank-6 dispatch — see
-        /// gold_b_attack f30). The $CE48 scan takes the $CF29 preference and walks DOWN
+        /// $CE39 writes the slot and queues its sound during the player's state handler.
+        /// The $CE48 scan takes the $CF29 preference and walks DOWN
         /// while a slot is live; $CE4E-$CE52 aborts the whole shot at slot 1, so slot 1 is
         /// never used for a weapon.
         /// </summary>
-        public void SpawnWeapon(PlayerCore.FireSpawn spawn)
+        public void SpawnWeapon(PlayerCore.FireSpawn spawn) => CommitWeapon(spawn);
+
+        internal int CommitWeapon(PlayerCore.FireSpawn spawn)
         {
             int slot = spawn.SlotPref;
             while (slot >= 2 && Objects.Slots[slot].Active) slot--;
-            if (slot < 2) return;
+            if (slot < 2) return 0;
             var s = Objects.Slots[slot];
             s.StateLow = 0x80;                         // $CE57 LDA #$80 / STA $04D0,X
             s.Active = true;
@@ -87,6 +92,7 @@ namespace Darkwing.Core
             s.BehaviorParam = 0x01;                    // $CEEE $0570,X = #1
             if (spawn.CutYVelocity) { s.YVelInt = -1; s.YVelFrac = 0xAB; }
             Sfx?.Invoke(spawn.SfxId);                  // $CEE9 $F850 with $CF36[$53]
+            return slot;
         }
 
         /// <summary>Per-frame pass (the master loop's bank-6 task; bank 7 $F8A7).</summary>
@@ -164,14 +170,12 @@ namespace Darkwing.Core
                 ContactCheck(slot, s); // $813B
                 return;
             }
-            // $8079 falling spikes ($1E/$34): the projectile must be below the
-            // enemy top (custom $8079 check)
+            // $8079 compares Y-low only. Damage requires a projectile at least
+            // five pixels above the target in these byte coordinates.
             if (s.Behavior is 0x1E or 0x34)
             {
                 var proj = Objects.Slots[ProjSlot];
-                int diff = (short)(proj.Y - s.Y);
-                if (diff >= 0) { SpecialDeathCheck(s); return; }       // $8090
-                if (-diff <= 4) { SpecialDeathCheck(s); return; }      // within 4 px above
+                if ((byte)proj.Y - (byte)s.Y >= -4) { SpecialDeathCheck(s); return; }
             }
             // $808B: HP >= $80 (gas-immune / boss) → special-death check only
             if ((sbyte)s.Health < 0) { SpecialDeathCheck(s); return; }
@@ -304,8 +308,10 @@ namespace Darkwing.Core
                 if (target.Behavior is 0x00 or 0x01 or 0x02 or 0x03 or 0x04) continue;
                 if ((target.Flags & 0x80) == 0) continue;
                 if ((target.Flags & 0x04) != 0) continue; // bit2: projectiles pass through
-                int dx = Math.Abs((short)(p.X - target.X));
-                int dy = Math.Abs((short)(p.Y - target.Y));
+                // $FB12-$FB22 compares the low byte of the magnitude of the full X difference.
+                // $FAF2 stages only Y-low, so $FB2A uses this same rectangle across room rows.
+                int dx = Math.Abs(p.X - target.X) & 0xFF;
+                int dy = Math.Abs((byte)p.Y - (byte)target.Y);
                 int cls = target.BehaviorParam & 0x1F;
                 if (dx < EnemyBehaviors.ProjectileXSize[cls] &&
                     dy < EnemyBehaviors.ProjectileYSize[cls])
@@ -360,7 +366,7 @@ namespace Darkwing.Core
             for (int i = 0x0C; i <= 0x0E; i++)
             {
                 var t = Objects.Slots[i];
-                if (t.Active && t.Behavior is 0x4C or 0x4D or 0x4E && t.T480 != 0 && t.T480 != 1)
+                if (t.T480 != 0)
                     return i;
             }
             return -1;

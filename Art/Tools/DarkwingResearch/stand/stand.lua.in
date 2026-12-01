@@ -1,6 +1,6 @@
 -- Deterministic replay of a recorded NES pad track, plus per-frame fingerprints of the original.
 -- Rendered by Art/Tools/DarkwingResearch/stand/stand.py (tokens __DIR__, __INPUT__, __FULL_EVERY__,
--- __SHOT_LIST__). Controller-only: never writes emulated memory, never warps.
+-- __SHOT_LIST__, __FIRST_CAPTURE__). Controller-only: never writes emulated memory, never warps.
 --
 -- Frame model, measured on this ROM with mesen-agent: Mesen raises exactly one InputPolled and one
 -- EndFrame per emulated NES frame (120 polls = 120 frames in 2 s), and its own controller-refresh
@@ -16,6 +16,8 @@
 -- so a replay costs one second per 60 recorded frames.
 local dir = __DIR__
 local fullEvery = __FULL_EVERY__
+local firstCapture = __FIRST_CAPTURE__
+local frameStream = __FRAME_STREAM__
 local BITS = { right = 1, left = 2, down = 4, up = 8, start = 16, select = 32, b = 64, a = 128 }
 local NAMES = { "right", "left", "down", "up", "start", "select", "b", "a" }
 local ram, pal, oam, nt = emu.memType.nesInternalRam, emu.memType.nesPaletteRam,
@@ -81,6 +83,11 @@ local shots = {}
 for n in string.gmatch("__SHOT_LIST__", "%d+") do shots[tonumber(n)] = true end
 local trc = assert(io.open(dir .. "/trace.csv", "w"))
 local buffers = assert(io.open(dir .. "/buffers.bin", "wb"))
+local images
+if frameStream then
+    images = assert(io.open(dir .. "/frames.pngs", "wb"))
+    images:write("DWPG1", string.pack("<I4I4", firstCapture, #data))
+end
 local chr = assert(io.open(dir .. "/chr_map.csv", "w"))
 chr:write("poll,ctrl,chr0,chr1,prg\n")
 local function raw(kind, count)
@@ -96,19 +103,23 @@ on("inputPolled", function()
 	local byte = 0
 	if poll <= #data then byte = string.byte(data, poll) end
 	emu.setInput(padTable(byte), 0)
+	if firstCapture > 1 and poll > #data then emu.stop(); return end
 	-- The run keeps the pad idle past the end of the track but stops fingerprinting there:
 	-- mesen-agent overshoots --frames on long tracks (measured: --frames 24261 --timeout 600
 	-- executed 36046 frames and reported reason "timeout", while --frames 6000 stopped at 6000),
 	-- and a trace that ends with the track is what makes two runs of one session comparable.
-	if poll > #data then return end
+	if poll < firstCapture or poll > #data then return end
 	traceRow(trc, poll, emu.getState())
     chr:write(string.format("%d,%d,%d,%d,%d\n",poll,mmc1.ctrl,mmc1.chr0,mmc1.chr1,mmc1.prg))
 	-- Fixed record: 2048 RAM + 2048 physical NT + 256 OAM + 32 palette bytes.
 	-- Sums above remain diagnostics; strict checks compare these bytes (or SHA-256).
 	buffers:write(raw(ram,2048), raw(nt,2048), raw(oam,256), raw(pal,32))
+	local png
+	if images or shots[poll] then png = emu.takeScreenshot() end
+	if images then images:write(string.pack("<I4I4", poll, #png), png) end
 	if shots[poll] then
 		local p = assert(io.open(dir .. "/frame_" .. poll .. ".png", "wb"))
-		p:write(emu.takeScreenshot()); p:close()
+		p:write(png); p:close()
 		note("shot poll=" .. poll)
 	end
 	trc:flush()
@@ -119,7 +130,8 @@ on("stateLoaded", function() note("INVALID poll=" .. poll .. " state loaded") en
 -- and the trace kept advancing by exactly one per frame afterwards.
 on("stateSaved", function() note("state saved poll=" .. poll) end)
 on("scriptEnded", function()
-	note("replay end polls=" .. poll .. " traced=" .. math.min(poll, #data) .. " track=" .. #data)
+	note("replay end polls=" .. poll .. " traced=" .. math.max(0, math.min(poll, #data) - firstCapture + 1) .. " track=" .. #data)
+	if images then images:close() end
 	trc:close(); buffers:close(); chr:close(); log:close()
 end)
 note("replay start track=" .. #data)

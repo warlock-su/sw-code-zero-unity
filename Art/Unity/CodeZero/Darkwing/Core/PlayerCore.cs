@@ -12,6 +12,7 @@ namespace Darkwing.Core
     public sealed partial class PlayerCore
     {
         public System.Action<PlayerCore, byte> NativePaletteScratchAssigned;
+        internal Action InstallArenaHud;
         // --- RAM-equivalent state (original addresses in comments) ---
         public byte State = 0;          // $50
         public byte StateTimer;         // $51
@@ -27,6 +28,7 @@ namespace Darkwing.Core
         public byte ContinueCount;      // $5D
         public byte GasActive;          // $5F
         public byte GasEnergyHi, GasEnergyLo; // $60/$61 saved
+        public byte SteelbeakReleased;   // $63, set by the defeated arena controller
         public byte DeathFlag;          // $64
         public sbyte LevelActive = -1;  // $65
         public byte CheckpointId;       // $6D
@@ -81,9 +83,10 @@ namespace Darkwing.Core
         /// world 0 (Wolfduck took the $F893 anim $9A instead of $6B).</summary>
         public byte AreaId { get => WorldId; set => WorldId = value; }
         public byte PendingWeaponIcon;  // $05BA HUD icon code from weapon pickups
-        public byte PendingScreenEffect;// $1A screen-effect trigger ($8A/$8B/$88/$FF)
         public byte PendingSpawnType;   // $042E boss drop request (Bushroot vines $52)
-        public byte PendingMissionFlag; // $66 door mission flag ($FF/$F0)
+        public byte PendingMissionFlag; // $66 bonus game mode ($FF/$F0)
+        public byte BonusReturnSection; // $9C, independent of the death checkpoint ($6D)
+        public readonly byte[] BonusHudParts = new byte[14]; // $05E8-$05F5, including the live timer
         /// <summary>$05C4/$C6/$C8/$CA/$CC. Kept at the boot-cleared $00 until $C92A copies the
         /// status template ($C936) on mission entry: measured on both recordings, the whole block
         /// $05C2-$05E7 is $00 from frame 5 and becomes $11 25 70 00 70 00 … 70 00 73 00 on exactly
@@ -222,8 +225,7 @@ namespace Darkwing.Core
                 if (i == 1) _probe43 = t;         // $EB6B STA $0042,Y — средняя точка = $43
                 result = Math.Max(result, t);
             }
-            HandleProbeType(result);   // $EBAA tail
-            return result;
+            return FinishTileProbe(result);
         }
 
         public byte ProbeCeiling()
@@ -237,8 +239,7 @@ namespace Darkwing.Core
                 if (i == 1) _probe43 = t;         // $EB6B STA $0042,Y — средняя точка = $43
                 result = Math.Max(result, t);
             }
-            HandleProbeType(result);   // $EBAA tail
-            return result;
+            return FinishTileProbe(result);
         }
 
         /// <summary>$40=$3A, $41=2 → table points 58/59/60 ($ED19/$ECAD): X-1/X/X+1 at Y-20,
@@ -255,41 +256,54 @@ namespace Darkwing.Core
                 if (i == 1) _probe43 = t;         // point 59 is the middle sample
                 result = Math.Max(result, t);
             }
-            HandleProbeType(result);   // $EBAA tail
-            return result;
+            return FinishTileProbe(result);
         }
 
-        public byte ProbeSide(bool right)
+        public byte ProbeSide(bool right) => ProbeSidePoints(right ? 0 : 3);
+
+        private byte ProbeSidePoints(int first)
         {
             byte result = 0;
-            int dx = right ? 12 : -12;
+            int cameraTop = (ScrollYRow << 8) | ScrollY;
             for (int i = 0; i < 3; i++)
             {
-                int px = (short)(X + dx);
-                int py = ProbeY(SideYOff[i]);
-                byte t = TileTypeAt(px, py);
+                int point = first + i;
+                int px = (short)(X + (point < 3 ? 12 : -12));
+                int py = ProbeY(SideYOff[point % 3]);
+                byte t = TileTypeAt(px, py, cameraTop); // $EC5A-$EC6B, slot 0 and point < 6
                 if (i == 1) _probe43 = t;         // $EB6B STA $0042,Y — средняя точка = $43
                 result = Math.Max(result, t);
             }
-            HandleProbeType(result);   // $EBAA tail
-            return result;
+            return FinishTileProbe(result);
         }
 
-        private byte TileTypeAt(int wx, int wy)
+        private byte TileTypeAt(int wx, int wy, int cameraFloor = -1)
         {
             // $EC4D-$EC62: the $0600 window is indexed by the Y LOW byte, so the service
             // first requires hi(probeY - $FB/$FA) == 0 and returns type 0 for any point
-            // outside the camera's own 256 px page. Every observed player probe set is
-            // $40=$06 (floor/ceiling) or $40=$3A (hook), i.e. index >= 6, so the $EC65
-            // "clamp to the scroll row" branch is unreachable for the player and both
-            // out-of-page directions read 0. Without this bound gold_m3_route f31 lands the
+            // outside the camera's own 256 px page. Side points 0..5 apply $EC65 before
+            // this test. Without this bound gold_m3_route f31 lands the
             // falling player on a real room tile at Y=$0111 (window byte = 3) instead of
             // letting the bank-5 cull kill him on that page crossing.
+            var map = _tiles as LevelTileMap;
+            if (map != null) wy = map.ProbeAddress.SelectPoint(wx, wy);
+            if (cameraFloor >= 0 && wy < cameraFloor)
+            {
+                wy = cameraFloor;
+                if (map != null) map.ProbeAddress.Y = (ushort)wy;
+            }
             if ((((wy - (((ScrollYRow << 8) | ScrollY))) & 0xFF00)) != 0) return 0;
-            byte t = _tiles.TypeAt(wx, wy);
-            if (t == 6) return 0; // $EBE3 clears 6
-            return t;
+            if (map != null)
+            {
+                byte index = map.ProbeAddress.WindowIndex(wx);
+                if ((wx & 0x8000) != 0) return map.ReadWrappedProbe(index, map.ProbeAddress.Quadrant, out _);
+            }
+            return ReadPlayerCollision(wx, wy);
         }
+
+        private byte ReadPlayerCollision(int x, int y) =>
+            _tiles is LevelTileMap map && map.NativeBandQueued != null
+                ? map.StreamedTypeAt(x, y) : _tiles.TypeAt(x, y);
 
         /// <summary>
         /// $EBAA-$EBDA tail of the shared probe service, slot 0 branch: the maximum
@@ -298,17 +312,20 @@ namespace Darkwing.Core
         /// ($EBC8: $0500 - $FD + $22, then ($34),Y AND #$1F). $5B is consumed by
         /// $CA6E (JSR $E388); $6D is the sticky id used for the engine fork ($E478)
         /// and the respawn after death ($D461).
-        /// Type 7 sets $0400 bit5 in the original ($EBDB); the port currently raises
-        /// that flag from type 8 in the hook path — see GAPS G16, left alone so the
-        /// hook golden stays byte-exact.
+        /// $EBDB marks type 7 in the sprite flags. Both 6 and 7 clear the final
+        /// collision result at $EBE3 after the raw middle sample was saved in $43.
         /// </summary>
-        private void HandleProbeType(byte maxType)
+        private byte FinishTileProbe(byte maxType)
         {
-            if (maxType != 5) return;
+            if (State != 0x0C) Flags &= 0xDF; // $EB52, before the three samples
+            if (maxType == 7) Flags |= 0x20;
+            if (maxType == 6 || maxType == 7) return 0;
+            if (maxType != 5) return maxType;
             int idx = ((X >> 8) - (ScrollX >> 8) + CellIndex) & 0xFF;
             byte script = FlagAt(idx);
             PendingEvent = (byte)(script & 0x1F);   // $5B
             CheckpointId = PendingEvent;            // $6D
+            return maxType;
         }
 
         /// <summary>
@@ -366,13 +383,13 @@ namespace Darkwing.Core
             _dropSupportTimer = 0;                          // $9D
             LandedFlag = 0;                                 // $5C
             GasActive = 0;                                  // $5F
+            SteelbeakReleased = 0;                          // $DE5C
             DeathFlag = 0;                                  // $64
             LevelActive = 0;                                // $65 ($DE5E, A=$00 — never negative after a load)
             DeathSoundGate = 0;
             IntroHoldFlag = 0;                              // $3B ($DE62; $E476 may re-set it)
             GasToggle = 0;                                  // $98
             WallBlocked = 0;                                // $9E
-            InvulnFrames = 0;                               // $7C ($80E9 path)
             CellGridByte = 0;                               // ($32),$22 refreshed next frame
             CellScriptByte = 0;                             // ($34),$22
             PendingEvent = 0;                               // $5B ($E3E8)
@@ -575,6 +592,7 @@ namespace Darkwing.Core
 
         public byte LastRedrawScroll;    // $28 (scroll X at the end of the last redraw)
         public byte ColsToStream;        // $1F (column passes queued by the driver)
+        internal int ColumnBandsRemaining { get; private set; } // $05 within the $E698 loop
         public byte PrevScrollMode;      // $20 ($2F as of the last queued pass)
         public byte LastVerticalRedraw;  // $29
         public byte VerticalRedrawRow;   // $2A (tile row cursor, 0..29)
@@ -666,7 +684,7 @@ namespace Darkwing.Core
             PrevScrollMode = ScrollMode;                            // $E674
             sbyte step = (sbyte)(x == 0 ? 0x01 : 0xFF);              // $E7BE,X
             byte boundary = (byte)(x == 0 ? 0x00 : 0x7F);           // $E7BF,X
-            for (int i = 0; i < passes; i++)                        // $E698 → $E7A5
+            for (ColumnBandsRemaining = passes; ColumnBandsRemaining > 0; ColumnBandsRemaining--)
             {
                 StageBand?.Invoke(StageCursor);                     // $E69C: the band of the cursor as it enters
                 StageCursor = (byte)(StageCursor + step);           // $E78A-$E790
@@ -681,9 +699,8 @@ namespace Darkwing.Core
         /// anim seed ($0420=$2C, $0430/$0410=0), $04D0=$80, $0400=$D0, the $F5FC
         /// velocity cut and the spawn state $50=$12. $E408's $C850 seed-array branch is
         /// gated by $5D: $E40A BEQ $E43D skips $C850 when ContinueCount is 0 (a normal
-        /// door load does NOT heal); when ContinueCount is non-zero the door load is a
-        /// continue after game over and the ROM's $C850 full-heal runs. $54's sub-branch
-        /// into $05BA/$05BC seeds is not yet derived, so only the heal is ported.
+        /// door load keeps the heart). A continue calls $C850 to restore the heart and
+        /// the icon for the weapon selected in $54. Both paths clear the active gas digits.
         /// </summary>
         public void FinishSectionLoad()
         {
@@ -704,14 +721,19 @@ namespace Darkwing.Core
             }
             CutVelocity();                                  // $F5FC → FF,AB ($E401)
             State = 0x12;                                   // $50 ($E406)
-            if (ContinueCount != 0) HitLadder = 0;          // $E40A BEQ $E43D / $E40C JSR $C850
-            if (ContinueCount != 0) ResetHud?.Invoke();
-            else RestoreHud?.Invoke();                    // $E43D JSR $C887, keeps the heart
+            if (ContinueCount != 0)
+                ResetMissionHud();                         // $E40C JSR $C850
+            else
+            {
+                ActiveGasEnergyHi = ActiveGasEnergyLo = 0; // $E442/$E445, before the first yield
+                RestoreHud?.Invoke();                      // $E43D JSR $C887
+            }
             ContinueCount = WeaponActive = 0;             // $E448-$E44C
-            ActiveGasEnergyHi = ActiveGasEnergyLo = 0;     // $E440/$E442/$E445
         }
 
         // ---------- Camera ($DA70/$DC19/$DBCE) ----------
+        private bool CameraLocked => State == 0x07 || State == 0x08 || State == 0x12;
+
         /// <summary>
         /// $DA70-$DC6D: the horizontal scroll service. Unlike a dead-zone follow, the
         /// step is the player's own displacement since the previous call ($CA5C/$CA64
@@ -728,13 +750,14 @@ namespace Darkwing.Core
         public void HorizontalScroll(System.Func<int, byte> gridByte, System.Func<int, byte> flagByte)
         {
             BeginScrollServiceTiming();
-            if (State == 0x07 || State == 0x08 || State == 0x12)   // $DA70-$DA7D camera lock
+            if (CameraLocked)                                      // $DA70-$DA7D
             {
                 PrevPlayerX = X;
                 return;
             }
             byte ahead = (byte)(X - ScrollX);                       // $00 ($DA7F-$DA85)
             int moved = X - PrevPlayerX;                            // $04 + high byte ($DA87-$DA96)
+            if (_tiles is LevelTileMap map) map.ProbeAddress.Quadrant = (byte)moved;
             try
             {
             if (moved == 0) return;
@@ -937,6 +960,9 @@ namespace Darkwing.Core
         public bool YieldOnlyFrame => _cardWait != 0 || _victoryWait != 0;
 
         private byte _victoryWait;
+        // $DA68 yields from inside $CAFC. The $9A set by $CAE2 stays raised until the call returns.
+        internal bool VictoryWaitBlocksPublication => _victoryWait != 0;
+
         private void VictoryState()
         {
             if (_victoryWait != 0)
@@ -1021,7 +1047,15 @@ namespace Darkwing.Core
             State = 0;                                      // $D556
             SetAnimPlayer(0x01);                            // $D558/$D55A
             ChrLatch0 = CardReleaseChr;                     // $D560-$D565 ($1A = $D589[$31])
-            HitLadder = 0;                                  // $D55D JSR $C850
+            ResetMissionHud();                              // $D55D JSR $C850
+        }
+
+        private void ResetMissionHud()
+        {
+            HitLadder = 0;
+            ActiveGasEnergyHi = ActiveGasEnergyLo = 0;
+            PendingWeaponIcon = WeaponSelected >= 1 && WeaponSelected <= 3
+                ? (byte)(0x79 + WeaponSelected) : (byte)0;  // $C85B-$C884
             ResetHud?.Invoke();
         }
 
@@ -1067,6 +1101,7 @@ namespace Darkwing.Core
                 }
                 return;
             }
+            if ((sbyte)PendingMissionFlag < 0) InstallArenaHud?.Invoke(); // $D56C
             State = 0;                                          // $D571
             if (Objects != null)
             {
@@ -1264,7 +1299,7 @@ namespace Darkwing.Core
 
             // Shared vertical physics first ($CD0E via $CB8B): gravity + landing
             if (YVelInt >= 0 && YVelInt < 5 && (held & 0x80) == 0) CutVelocity(); // $CD3E, X=0
-            bool landed = VerticalPhysics(held, pressed);
+            bool landed = GroundOrAirVerticalPhysics(held, pressed);
             if (State != 0) return; // jumped inside VerticalPhysics
 
             // $CB93-$CBB6: the vertical service leaves $10 = the maximum metatile code it
@@ -1283,7 +1318,7 @@ namespace Darkwing.Core
             // $CB8E then re-tests $50 and RTS-es, so the walk move at $CCD9 never runs —
             // gold_m1_fulljump f208 keeps X=$14B and only gains the falling anim $12 on
             // f209, which is exactly the frame the pylon top ends.
-            if (!landed && _vertFalling)
+            if (!landed)
             {
                 State = 1;
                 return;
@@ -1356,16 +1391,9 @@ namespace Darkwing.Core
                     }
                 }
                 bool right = (held & 0x01) != 0;
-                FacingRight = right ? (byte)0x40 : (byte)0x00;
-                Flags = (byte)((Flags & ~0x40) | FacingRight);
                 DirBits = (byte)(held & 0x03);
-                int before = X;
-                MoveHorizontal(right);
-                bool moved = X != before;
-                // $F200/$F254 side probe: a wall class snaps X ($ED85/$ED9D). $9E (the $CCC0/$CCDF
-                // veto) is not written here; only $CE1F/$D2D5/$DE68 clear it and a boss sets it.
-                byte side = ProbeSide(right);
-                if (side >= 3) SnapX(right);
+                // $CCBA calls $F200 or $F254 once; that routine owns both the probe and wall snap.
+                MoveHorizontalWithHazards(right);
                 return;
             }
 
@@ -1411,7 +1439,18 @@ namespace Darkwing.Core
         }
 
         /// <summary>Horizontal move with probe+snap ($F200/$F254 flow).</summary>
-        private void MoveHorizontal(bool right)
+        private void MoveHorizontalWithHazards(bool right)
+        {
+            // $CCC0/$CCDF skip the probe when the boss inhibits walking. $CCD5 runs
+            // only after the rightward checkpoint gate accepts the current sprite flags.
+            if ((WallBlocked & 0x80) != 0) return;
+            if (right && CheckpointId == 0x0E && (Flags == 0x50 || Flags == 0x10)) return;
+            FacingRight = right ? (byte)0x40 : (byte)0x00;
+            Flags = (byte)((Flags & ~0x40) | FacingRight);
+            if (MoveHorizontal(right) == 4) HurtByTile(); // $CCEA preserves $10 from the one side probe
+        }
+
+        private byte MoveHorizontal(bool right, bool airborneSteering = false)
         {
             IntegrateX(right ? +1 : -1);
             bool probeRight = right;
@@ -1423,12 +1462,16 @@ namespace Darkwing.Core
                 if (right && X < PrevPlayerX) probeRight = false;
                 else if (!right && X > PrevPlayerX) probeRight = true;
             }
-            byte side = ProbeSide(probeRight);
+            // $D795 starts at point 2: lower right, upper left, middle left.
+            // When an object reverses the correction, $F235/$F290 select 3/0 instead.
+            int first = probeRight ? 0 : (!right && airborneSteering ? 2 : 3);
+            byte side = ProbeSidePoints(first);
             if (side >= 3)
             {
                 // snap back to tile edge ($ED85/$ED9D)
                 SnapX(probeRight);
             }
+            return side;
         }
 
         /// <summary>
@@ -1457,11 +1500,12 @@ namespace Darkwing.Core
         /// <summary>$EDD2: pull the feet up onto the row plane the floor sample hit. Only
         /// ever moves the player UP, which is why the caller must reject a type-1 support
         /// once the feet are 8 px or more inside the tile.</summary>
-        private void SnapFeetUpToRow()
+        internal void SnapFeetUpToRow(int probeOffset = 12)
         {
             // $07 is the last sampled point's Y low byte; the $EC2D/$EC47 +$10 row-wrap
-            // correction cannot change its low nibble, so (Y+12)&$0F is exact.
-            int off = (Y + 12) & 0x0F;
+            // correction cannot change its low nibble. At a jump apex the last
+            // sample can still be overhead when $D71C chooses the upward snap.
+            int off = (Y + probeOffset) & 0x0F;
             int lo = (Y & 0xFF) - off;
             int hi = Y & 0xFF00;
             if (lo < 0)                       // $EDE1 BCS $EDF0, else $EDE3-$EDEC
@@ -1494,8 +1538,8 @@ namespace Darkwing.Core
         /// <summary>$F360-$F3C1 for slot 0: the fall went into a type-1 (too deep) or type-2
         /// tile, so $5C is latched and the next probe uses the hook set ($3A) 8 px above the
         /// head. A type 1/2 there is the hang grab ($50=$0D + SFX $12, no snap); otherwise
-        /// the floor set is probed a second time and only a type >= 3 — or a type 1 with
-        /// $0560 exactly $FA — may land.</summary>
+        /// the empty overhead probe retries the floor. The return value is the carry
+        /// consumed at $CDF5; $F3A2 can return carry set without snapping the feet.</summary>
         private bool HookDance(bool cutOnLand)
         {
             if (_hookLatch == 0) _hookLatch = 1;                    // $F364 INC $5C
@@ -1503,23 +1547,32 @@ namespace Darkwing.Core
             _probeResult = above;
             if (above == 1 || above == 2)                           // $F37E/$F382 BEQ $F386
             {
-                if (State != 0x0D)                                  // $F386 BEQ $F347: cut only
-                {
-                    State = 0x0D;                                   // $F38E
-                    Sfx?.Invoke(0x12);                              // $F392 JSR $F850
-                }
+                if (State == 0x0D) { CutVelocity(); return true; }   // $F38A -> $F347/SEC
+                State = 0x0D;                                       // $F38E
+                Sfx?.Invoke(0x12);                                  // $F392 JSR $F850
                 _hookLatch = 0;                                     // $F397
                 CutVelocity();                                      // $F39F (no snap)
-                return false;                                       // $F3A2, carry clear
+                return above == 2;                                  // carry from $F39B CMP #2
             }
-            if (above >= 3) return false;                           // $F384 BNE $F3A2
+            if (above >= 3) return true;                            // $F384 BNE $F3A2, carry set
             byte re = ProbeFloor();                                 // $F3AB re-probe the floor set
             _probeResult = re;
             if (re == 0) return false;                              // $F3B3 BCC $F3A2
             if (re == 1)                                             // $F3B7 BEQ $F34C
-                return (byte)YVelInt == 0xFA ? LandOnRow(cutOnLand) : false;   // $F34F/$F359
-            if (re == 2) return false;                               // $F3BB BEQ $F3A2
+                return (byte)YVelInt == 0xFA || (byte)YVelInt < 0xF9 ? LandOnRow(cutOnLand) : false;
+            if (re == 2) return true;                                // $F3BB BEQ $F3A2, carry set
             return LandOnRow(cutOnLand);                             // $F3BD/$F3C1
+        }
+
+        // $CD57 saves sprite priority after steering. $CD75 restores it on the solid
+        // contact paths using the velocity and probe result left by $F2D7.
+        private bool GroundOrAirVerticalPhysics(byte held, byte pressed)
+        {
+            int priority = Flags & 0x20;
+            bool landed = VerticalPhysics(held, pressed);
+            if (_probeResult == 2 || (YVelInt < 0 && _probeResult > 2))
+                Flags = (byte)((Flags & 0xDF) | priority);
+            return landed;
         }
 
         // ---------- Shared vertical physics ($CD0E/$F2D7) ----------
@@ -1536,7 +1589,6 @@ namespace Darkwing.Core
             _probeResult = 0;
             // $F2D7 never reads the pad. The caller's $CD3E block owns jump release.
             bool falling = YVelInt < 0;
-            _vertFalling = falling;
             _wasAirborne = State is 1 or 0x0B or 0x10;
             if (falling)
             {
@@ -1588,16 +1640,15 @@ namespace Darkwing.Core
                 // the bank-15 $8062 offscreen-slot-0 test read a row difference of 1 and
                 // start the death throes ($806E STA $50 = $07).
                 IntegrateYRise();
-                if (PushPairOrScan(out byte risePush, out byte hitAnim, out byte hitSlot))
+                if (PushPairOrScan(out byte risePush, out byte hitAnim, out _))
                 {
-                    bool set0E = true;
-                    if (hitAnim is 0x30 or 0x32 or 0x3A or 0x3C) set0E = false;
-                    else if (hitAnim == 0x33 && WorldId == 3)
-                    {
-                        if (PushDx(hitSlot) >= 12) set0E = false;
-                    }
-                    if (set0E) State = 0x0E;
+                    // $F3F7 calls $F928 with X=0 (player), while Y still names the hit actor.
+                    if (hitAnim is not (0x30 or 0x32 or 0x3A or 0x3C)) State = 0x0E;
                     PushDownByObject(risePush);
+                    bool movedUp = Y < (_scratch03 << 8 | _scratch02);
+                    _probeResult = movedUp ? ProbeCeiling() : ProbeFloor();
+                    if (movedUp && _probeResult >= 3) SnapBelowHead();
+                    else if (!movedUp && _probeResult >= 2) SnapFeetUpToRow();
                     CutVelocity();
                     return false;
                 }
@@ -1669,6 +1720,16 @@ namespace Darkwing.Core
             // stop: m1_longroute f438 Y=0374 → ROM X 01D4→01D6 (bottom point 037F leaves the
             // solid row 0380), port 01D4 (it still probed from 0375, point 0380).
             if (!AirborneD626(pressed)) return;
+            var pose = Objects?.Slots[0];
+            if (pose != null && pose.AnimNumber == 0x0D && pose.AnimFrame == 3)
+            {
+                pose.AnimFrame = 1; pose.AnimTimer = 0;   // $D756-$D76D
+            }
+            if ((held & 1) != 0 && CheckpointId == 0x0E && (Flags == 0x50 || Flags == 0x10))
+            {
+                DirBits = (byte)(held & 3);               // $D776 precedes the $D7B6 return
+                return;
+            }
             AirborneControl(held);
             // $D79A-$D7B3: the airborne shot picks the pose from the POST-service velocity
             // sign ($0E rising, $0F falling) and calls $FA78 unconditionally before $CE39.
@@ -1695,7 +1756,8 @@ namespace Darkwing.Core
             else { IntegrateY(); ApplyGravity(); }                          // $F5C9 BMI → $F5A4 + $F5DA
             byte probe = rising ? ProbeCeiling() : ProbeFloor();            // $D653, $40 as set above
             _probeResult = probe;
-            if (probe == 3) return AirD711();                         // $D656 BEQ $D711
+            int probeOffset = rising ? -12 : 12;
+            if (probe == 3) return AirD711(probeOffset);              // $D656 BEQ $D711
             if (probe == 4) { AirD73C(); return false; }               // $D65F BEQ $D73C
             // $D666 re-reads $0560 AFTER $F5C9, so a frame whose gravity flips the sign
             // (rising $0025 → falling $FF8C) falls through to $D6EE even though the arc
@@ -1728,12 +1790,13 @@ namespace Darkwing.Core
             if (State != 0x0B)                                          // $D6B6 CMP #$0B / BEQ $D6C7
             {
                 probe = ProbeHook();                                    // $D6BC-$D6C4: $40 = $3A
+                probeOffset = -20;
                 _probeResult = probe;
             }
             if (CellGridByte == 0x90 && (byte)YVelInt == 0xFA) return AirD6FB();   // $D6C7-$D6D4
             switch (probe)
             {
-                case 1: return AirD711();                               // $D6DA BEQ $D711
+                case 1: return AirD711(probeOffset);                    // $D6DA BEQ $D711
                 case 2: return AirD7C0();                               // $D6DE BEQ $D7C0
                 case 3: return AirD6FB();                               // $D6E2 BEQ $D6FB
                 case 4: AirD73C(); return false;                        // $D6E6 BEQ $D73C
@@ -1971,11 +2034,11 @@ namespace Darkwing.Core
         /// <summary>$D711: exit to state 0 on a class-3 tile. Falling snaps the feet up ($EDD2);
         /// rising is a head bonk — $F607 commits the fall, then $EDB3 pushes the body down onto
         /// the ceiling row. Neither branch plays the landing SFX.</summary>
-        private bool AirD711()
+        private bool AirD711(int probeOffset)
         {
             State = 0;                                                  // $D713
             AirSubState = 0;                                            // $D715
-            if (YVelInt < 0) SnapFeetUpToRow();                          // $D717/$D71C JMP $EDD2
+            if (YVelInt < 0) SnapFeetUpToRow(probeOffset);               // $D717/$D71C JMP $EDD2
             else { CutVelocity(); SnapBelowHead(); }                     // $D71F JSR $F607, $D722 JMP $EDB3
             return false;
         }
@@ -2019,32 +2082,44 @@ namespace Darkwing.Core
             // ride velocity is $0080) already takes the FALLING branch — no ceiling
             // probe, and gravity still applies in the same frame (gold_hook_ride2 f82:
             // $0510 1F→20, $0460 D5→2A, velocity 00,80 → FF,AB → FF,6B).
-            AirborneControl(held);                        // $CD18: steering runs FIRST
+            AirborneControl(held, true);                  // $CD18: steering runs FIRST
             if ((held & 0x08) != 0) AirSubState = 1;       // $CD1B-$CD23
             // $CD25-$CD3B: the reach pose $0D vetoes the shot; a firing frame arms $56 = 2
             // (no $FA78 here — $CDBE rewrites the air anim from the velocity sign anyway)
-            // and latches $CE39 BEFORE the vertical service.
+            // and executes $CE39 before the vertical service can queue a contact sound.
             var sa = Objects?.Slots[0];
+            int shotSlot = 0;
             if (sa != null && sa.AnimNumber != 0x0D && (pressed & 0x40) != 0 && CanFire())
             {
                 AirSubState = 2;
-                TryLatchFire();
+                shotSlot = TryLatchFire();
             }
             if (YVelInt >= 0 && YVelInt < 5 && (held & 0x80) == 0)
             {
                 // $CE39 leaves X at the allocated projectile. $CD54's indexed $F5FC
                 // therefore cuts that slot, until $CD5D explicitly restores X=0.
-                int x = HasPendingFire ? PendingFire.SlotPref : 0;
-                while (x >= 2 && Objects != null && Objects.Slots[x].Active) x--;
-                if (x >= 2) { var shot = PendingFire; shot.CutYVelocity = true; PendingFire = shot; }
-                else CutVelocity();
+                if (shotSlot < 2) CutVelocity();
+                else if (CommitWeapon == null) PendingFire.CutYVelocity = true;
+                else
+                {
+                    Objects.Slots[shotSlot].YVelInt = -1;
+                    Objects.Slots[shotSlot].YVelFrac = 0xAB;
+                }
             }
-            bool landed = VerticalPhysics(held, pressed); // $CD63: then the vertical service
+            bool landed = GroundOrAirVerticalPhysics(held, pressed); // $CD63
             SelectAirAnim();                              // $CD82-$CDBE
-            if (landed)
+            if (landed && _probeResult != 2)              // $CE0C-$CE10 keeps state on class 2
             {
                 State = 0;
                 AirSubState = 0;
+                _hookLatch = 0;
+                WallBlocked = 0;
+            }
+            else if (!landed && State == 6)
+            {
+                // A fresh hit can run $F9C2 inside $CCBA before the air service returns.
+                // $CE22-$CE36 preserves the grab and death states, then resumes falling.
+                State = 1;
             }
         }
 
@@ -2078,17 +2153,20 @@ namespace Darkwing.Core
         }
 
         /// <summary>Full air steering at walk speed ($CD18/$D78D).</summary>
-        private void AirborneControl(byte held)
+        private void AirborneControl(byte held, bool checkSideHazard = false)
         {
             if ((held & 0x03) != 0)
             {
                 bool right = (held & 0x01) != 0;
                 DirBits = (byte)(held & 0x03);              // $CCBA / $D776: the shot uses this latch
+                if (checkSideHazard)
+                {
+                    MoveHorizontalWithHazards(right);
+                    return;
+                }
                 FacingRight = right ? (byte)0x40 : (byte)0x00;
                 Flags = (byte)((Flags & ~0x40) | FacingRight);
-                MoveHorizontal(right);
-                byte side = ProbeSide(right);
-                if (side >= 3) SnapX(right);
+                MoveHorizontal(right, airborneSteering: true);
             }
         }
 
@@ -2269,6 +2347,11 @@ namespace Darkwing.Core
         /// </summary>
         private void HurtAirState(byte held, byte pressed)
         {
+            if (State == 0x0E && !PushPairOrScan(out _))             // $D1AE..$D1B7
+            {
+                State = 0;
+                return;
+            }
             HurtAirLanding();                                       // $D1B8 JSR $D253
             var s0 = Objects?.Slots[0];
             // $D1BB-$D1D2: the struggle anim, kept only while the $0C hang pose is on its
@@ -2338,9 +2421,10 @@ namespace Darkwing.Core
         /// </summary>
         public void HookGrabCheck()
         {
-            BeginHookTiming();
             try
             {
+            if (CameraLocked) return; // $DA76 RTS also skips the $DAFD cell and vertical-scroll service
+            BeginHookTiming();
             byte script = CellScriptByte;                                 // $DB01 ($34),$22
             if ((byte)(script & 0xCF) >= 0xC1                             // $DB03-$DB07
                 && !(script >= 0xC2 && script <= 0xCE && (script & 1) == 0)) // $DB09-$DB25
@@ -2515,13 +2599,13 @@ namespace Darkwing.Core
         private static readonly byte[] WeaponOffsetNear = { 0x0F, 0x00, 0xF1, 0xFF }; // $CF21
         private static readonly byte[] WeaponOffsetFar = { 0x16, 0x00, 0xEA, 0xFF };  // $CF25
         // The $CF60 anim sets whose live slots consume the weapon's budget: $CFCF[0] for
-        // kind 0, $CF7A/$CF9B/$CFB5 for kinds 1/2/3.
+        // kind 0, $CF7A/$CFB5/$CF9B for kinds 1/2/3.
         private static readonly byte[][] WeaponCountedAnims =
         {
             new byte[] { 0x13 },
             new byte[] { 0x16, 0x18, 0x14 },
-            new byte[] { 0x14, 0x19, 0x1A },
             new byte[] { 0x14, 0x17, 0x29 },
+            new byte[] { 0x14, 0x19, 0x1A },
         };
 
         /// <summary>What $CE39 writes into the projectile slot: the $CF29 preference, the
@@ -2540,6 +2624,7 @@ namespace Darkwing.Core
 
         public FireSpawn PendingFire;
         public bool HasPendingFire;
+        internal Func<FireSpawn, int> CommitWeapon;
 
         /// <summary>$CF3A: the per-weapon live-projectile budget. Slots 4..2 are walked
         /// ($CF47, with $CF4D's <c>CPY #$01</c> excluding slot 1 entirely) and only anims
@@ -2547,7 +2632,7 @@ namespace Darkwing.Core
         public bool CanFire()
         {
             int w = WeaponActive;
-            if (w > 4) return false;
+            if (w >= WeaponMaxActive.Length) return false;
             int count = 0;
             if (Objects != null)
             {
@@ -2613,19 +2698,18 @@ namespace Darkwing.Core
         }
 
         /// <summary>
-        /// The six $CE39 sites all sit in the player's state machine, and the original
-        /// commits the slot there and then — before the bank-6 dispatch, in the same frame
-        /// (gold_b_attack f30: $04D0 = $81 with $0540 = $04, so $82F0's init ran, and X is
-        /// the $3B spawn plus exactly one 4 px move). The port latches here and
-        /// DarkwingGame.Step commits immediately after Player.Step.
+        /// Execute $CE39 at the call site and return its X register. A standalone player
+        /// without a dispatcher exposes the pending request to its caller.
         /// </summary>
-        private void TryLatchFire()
+        private int TryLatchFire()
         {
-            if (TryGetFireSpawn(out FireSpawn sp))
-            {
-                PendingFire = sp;
-                HasPendingFire = true;
-            }
+            if (!TryGetFireSpawn(out FireSpawn sp)) return 0;
+            if (CommitWeapon != null) return CommitWeapon(sp);
+            PendingFire = sp;
+            HasPendingFire = true;
+            int index = sp.SlotPref;
+            while (index >= 2 && Objects != null && Objects.Slots[index].Active) index--;
+            return index >= 2 ? index : 0;
         }
 
         // ---------- Damage ($F9C2) ----------
@@ -2641,7 +2725,6 @@ namespace Darkwing.Core
         /// </summary>
         public byte HitLadder; // 0-3 survived hits
         private bool _wasAirborne;
-        private bool _vertFalling;   // $CD6A sign test: the falling branch of $F2D7 ran
         private byte _probeResult;   // $10 as left by the last $EB52 inside $CD0E
 
         /// <summary>Diagnostics for the golden harness: the state the dispatcher entered with

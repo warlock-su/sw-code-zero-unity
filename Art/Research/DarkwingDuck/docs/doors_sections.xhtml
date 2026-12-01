@@ -80,8 +80,7 @@
 </tr>
 </tbody></table>
 <ul>
-<li>Размер таблиц 42 байта (id 0–41); запись id 0 — заглушка <code>$C2</code>, т.е. максимальный id <code>$29</code>
-из объектного пути влазит ровно.</li>
+<li>Адреса соседних таблиц различаются на 42 байта. Код загрузки читает по базовому адресу плюс номер секции. Загрузка по событию пропускает ноль; последний скрытый вход запрашивает секцию <code>$29</code>, а его запись возврата — <code>$2A</code>. <a href="../reference/games34-bonus.json">Таблицы банка 1</a>.</li>
 <li><code>E3C2-E3D3</code>: <code>$3E=$3F=$EE=$ED=0</code>, <code>$0510=$06</code>, <code>$04F0=$30</code> → спавн <code>(table:$30, table:$06)</code>.</li>
 <li><code>E3E8 STA $5B=0</code> (сброс запроса) → <code>E3EA JSR $DE24</code> (сброс состояния, §4) → <code>E3ED JSR $FF06</code>
 (yield) → <code>E3F0 A=$2C; JSR $FA78</code> (<code>$0420=$2C</code>, <code>$0430=0</code>, <code>$0410=0</code>) → <code>E3F5-E3FC</code>

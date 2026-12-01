@@ -43,6 +43,7 @@ namespace Darkwing.Core
             Player.Objects = Objects;
             Player.Sfx = id => PlaySfx(id);
             Player.TimingAudioQueueAccepts = () => AudioQueueCanEnqueue;
+            Player.TimingNextAudioSlotEmpty = () => _audioQueue[(_audioWrite + 1) & 7] == AudioQueueEmpty;
             Player.TimingRenderingBlanked = () => _blankDepth != 0;
             Hud = new HudComposer();
             Oam = data != null
@@ -52,6 +53,7 @@ namespace Darkwing.Core
             if (_bank4 != null) Oam?.SetBank4(_bank4);
             Player.Oam = Oam;   // $9605 mission-card composition reaches the dispatcher
             Player.ResetHud = SeedHudSlot;
+            Player.InstallArenaHud = InstallArenaHud;
             Player.Sound = PlaySound;
             Player.RestoreHud = RestoreHudSlot;
             InitializeAudioQueue();
@@ -73,9 +75,14 @@ namespace Darkwing.Core
             {
                 _bank6 = value;
                 Enemies = value != null ? new EnemyDispatcher(value, Objects, Player, Audio) : null;
+                Player.CommitWeapon = Enemies == null ? null : Enemies.CommitWeapon;
                 if (Enemies != null)
                 {
                     Enemies.Tiles = TileMap;   // $EB52 probe backend
+                    Enemies.PaletteMirror = _palMirror;
+                    Enemies.ApplySpitterPalette = ApplySpitterPalette;
+                    Enemies.LoadBackgroundPalette = LoadBackgroundPalette;
+                    Enemies.SetPaletteUploadFlag = SetPaletteUploadFlag;
                     Enemies.Sfx = PlaySfx;
                     Enemies.ActorTimingEvents = new ActorEventTiming
                     {
@@ -119,7 +126,7 @@ namespace Darkwing.Core
         /// pause/status routine $8F00–$9025 and its tables. Index with <c>addr - $8000</c>.
         /// </summary>
         private byte[] _bank4;
-        public byte[] Bank4 { get => _bank4; set { _bank4 = value; if (Oam != null) Oam.SetBank4(value); } }
+        public byte[] Bank4 { get => _bank4; set { _bank4 = value; Objects.PlacementBank = value; Oam?.SetBank4(value); } }
 
         /// <summary>The loaded mission's placement data (spawner source).</summary>
         public GameData.LevelDef CurrentLevel { get; set; }
@@ -128,7 +135,13 @@ namespace Darkwing.Core
         public LevelTileMap TileMap
         {
             get => _tileMap;
-            set { _tileMap = value; if (Enemies != null) Enemies.Tiles = value; BindNativeVramProducers(); }
+            set
+            {
+                _tileMap = value;
+                if (value != null) value.StreamingPlayer = Player;
+                if (Enemies != null) Enemies.Tiles = value;
+                BindNativeVramProducers();
+            }
         }
         private LevelTileMap _tileMap;
 
@@ -157,7 +170,6 @@ namespace Darkwing.Core
                 // per frame = one band). The $E698 band stream owns the nametable, and the
                 // queued rows are published by RowService -> LevelTileMap.PaintRow.
                 TileMap.CameraY = p.ScrollY;
-                TileMap.SetScroll(p.ScrollX);
             };
             // $E698 paints one band per pass; the cursor sequence in PlayerCore is the ROM's,
             // so the nametable advances like the original instead of a per-frame repaint.
@@ -165,13 +177,19 @@ namespace Darkwing.Core
             p.StageBand = u =>
             {
                 TileMap.CameraY = p.ScrollY;
-                TileMap.StreamBand(u, p.CellIndexNext);
+                bool queued = NativeVram != null && (p.ColumnBandsRemaining != 0 || _blankDepth != 0);
+                TileMap.StreamBand(u, p.CellIndexNext, writeVram: !queued);
+                if (!queued) return;
+                TileMap.StoreBandCollision(u); // $E782 precedes either transfer
+                // $E7AC jumps directly to $C115 when rendering is disabled. The
+                // instruction-clocked loader performs these writes itself at $C12D.
+                if (_blankDepth != 0 && p.ColumnBandsRemaining <= 1) NativeVram.WriteRuns(Ppu);
             };
-            // $E7C6 queues one full tile row (and its attribute run) from the incoming
-            // room at $23; the page is $FD bit0. Writing it into the nametable here is
-            // equivalent to the NMI draining the queue before the next frame's capture.
+            // $E7C6 updates collision immediately. $C119 publishes the queued tiles,
+            // attributes and opposite-page edge at the next non-busy, non-blanked NMI.
             p.RowService = (row, gridIndex) =>
-                TileMap.PaintRow(row, gridIndex, p.ScrollX >> 8);
+                TileMap.PaintRow(row, gridIndex, p.ScrollX >> 8, p.ScrollMode != p.PrevVerticalMode ? 8 : p.ScrollMode & 4,
+                    writeVram: NativeVram == null);
         }
 
         private SectionTable _sections;
@@ -203,6 +221,7 @@ namespace Darkwing.Core
             TileMap.CameraY = Player.ScrollY;
             TileMap.SetScroll(Player.ScrollX);
             WorldSpawn();
+            if (worldId < 7) CompleteMissionEntry();
             // $C2F9/$C319 never flag $18 — the PPU only sees a new table through a fade step's
             // $C2A2 STY $18. Inside the staged loader that is the $DE06/$C270 fade-in; this
             // entry point is the host's inline first load, so push the table once here.
@@ -271,9 +290,9 @@ namespace Darkwing.Core
         /// switch, the slot-0 seed, the entry pose and rendering back on. Only the state-$09
         /// release makes the player visible, one $FF06-yield after the prelude
         /// (gold_m1_longroute: prelude f814, spawn f824).</summary>
-        private void WorldSpawn()
+        private void WorldSpawn(bool placementsReady = false)
         {
-            AnchorAndSpawnPlacements();                     // $DE93-$DEA1, after the $DE91 exit
+            if (!placementsReady) AnchorAndSpawnPlacements(); // $DE93-$DEA1, after the $DE91 exit
             Player.PalStep3E = 0; Player.PalIndex3F = 0;    // $DDCE-$DDD2
             Player.ApplyWorldSpawn(_world);
             RenderOn();                                     // $DE00 JSR $C158
@@ -293,6 +312,15 @@ namespace Darkwing.Core
         /// <summary>0 = not loading, 1 = $DE24 staging loop, 2 = the $E3ED yield frame,
         /// 3 = the $C270-$C2BF palette fade service.</summary>
         private int _sectionStage;
+        private bool _sectionCompletionPending;
+        private int _sectionCompletionCycles = -1;
+        private System.Collections.Generic.List<LevelTileMap.StagingTimingStep> _sectionAnchorSteps;
+        private int[] _sectionAnchorNext;
+        private int _sectionAnchorPaid;
+        private int _sectionPlacementPublished;
+        private ushort _sectionPlacementNextPc;
+        private byte _sectionPlacementAnchor;
+        private ObjectSystem.PlacementPrefix _sectionPlacementPrefix;
         /// <summary>Death-reload staging ($CB01 → $D41B → $C248/$C276 fade-out, then $DD57).
         /// 0 = idle, 1 = $C276 fade-out ($0F=$10 step $10, exit at $0F==$50), 2 = $DE24 render-off
         /// prelude, 3 = the $DE86-$DE91 streaming window (one $StageSectionPass batch per frame),
@@ -314,6 +342,14 @@ namespace Darkwing.Core
         /// and the first fall tick is frame 17397.</summary>
         private bool _entryReturnPending;
         public void RequestEntryReturnToTail() => _entryReturnPending = true;
+
+        // $C8C0–$C8CE runs after $DD57 returns to the new-mission caller. Death and
+        // section reloads enter $DD57/$E388 directly and keep their current checkpoint.
+        internal void CompleteMissionEntry()
+        {
+            Player.CheckpointId = 0;
+            Player.PrevPlayerX = Player.X;
+        }
         /// <summary>The $E388 section load in progress was entered from the death resolve
         /// ($D466), not from the $CA6E door request.</summary>
         private bool _sectionAfterDeath;
@@ -426,22 +462,26 @@ namespace Darkwing.Core
         {
             var t = Sections;
             if (t == null) return;
+            // $E388 saves X in $10 across the fade; $E38D reads it back. If the first
+            // staging cell is empty, $EA3A leaves this byte for the $E756 attribute mask.
+            NativeVram?.AssignPaletteScratch(sectionId);
             RenderOff();                                    // $DE24, after the caller's $C248 fade
             Objects?.ClearForSectionLoad();               // $C248 → $C235
             Player.ApplySectionLoad(t, sectionId);        // $E38F-$E3D3 + $DE24
+            bool sectionAudioAccepted = AudioQueueCanEnqueue;
+            PlaySound(Player.SectionRingEvent);            // $E3BF JSR $F84E, including music $0F
             BossBehaviors.DamageAccum = BossBehaviors.InvulnTimer = 0; // $E3C8/$E3CA
             if (TileMap != null)
             {
                 TileMap.ApplyTilesetBank(Player.TilesetBank);
-                TileMap.LoadRow(Player.ScrollYRow);       // $E698 row rebuild
+                TileMap.SetRoomOrigin(Player.ScrollYRow, Player.ScrollX >> 8, Player.CellIndex);
                 // The staging window's $E698 ring owns the nametable here too: with $25
                 // starting at $00 (or $80 after $DE6C) and running to $0F|$70 it paints one
                 // whole page plus ~9 bands of the other, so the second page keeps the
                 // previous screen — measured at m1 f1847 (840 untouched name bytes). A
                 // whole-window repaint also wrote page 1 and used scrollX/cell pairing rather
-                // than $23, which is why the door transition diverged. Publish scroll only.
+                // than $23, which is why the door transition diverged.
                 TileMap.CameraY = Player.ScrollY;
-                TileMap.SetScroll(Player.ScrollX);
             }
             var bg = new byte[16];
             var sp = new byte[16];
@@ -450,7 +490,14 @@ namespace Darkwing.Core
             SetPaletteSource(bg, 0);
             SetPaletteSource(sp, 16);
             BossBehaviors.DefeatTimer = 0; // $DE62 already cleared the shared $3B
-            SectionUsesInternalEngine = SectionTable.UsesInternalEngine(sectionId);
+            SectionUsesInternalEngine = SectionTable.UsesInternalEngine(Player.CheckpointId);
+            ResetPlacementContinuation();
+            SectionClock = PhysicalFrames == null ? null : new SectionLoadClock(PhysicalFrames);
+            if (SectionClock != null && TileMap != null && LastSectionEntryCycles.Length != 0)
+            {
+                var prelude = ResetResidentTiming.MeasureSectionStaging(t, sectionId, _worldId, sectionAudioAccepted);
+                if (SectionClock.Begin(LastSectionEntryCycles, prelude)) BeginSectionLoadStreaming();
+            }
             _sectionStage = 1;
         }
 
@@ -520,15 +567,25 @@ namespace Darkwing.Core
         {
             // $C7E5/$C7FA: rebuild from bank-2 task 2. The old exported snapshot
             // included the preceding intro's dialog, which is not map initialization.
-            FillVramPages(0x20, 0x00, 0x00);
-            if (Bank2 != null) RunBank2Task(2);
-            else if (MapNametable != null)
-                System.Array.Copy(MapNametable, Ppu.NametableRam, System.Math.Min(MapNametable.Length, 0x800));
+            if (_clearMapDrawThrough >= 0)
+            {
+                DrawBank2Task(2, _clearMapDrawThrough, long.MaxValue);
+                _clearMapDrawThrough = -1;
+            }
+            else
+            {
+                FillVramPages(0x20, 0x00, 0x00);
+                if (Bank2 != null) RunBank2Task(2);
+                else if (MapNametable != null)
+                    System.Array.Copy(MapNametable, Ppu.NametableRam, System.Math.Min(MapNametable.Length, 0x800));
+            }
             if (MapPalette != null)
                 for (int i = 0; i < 32; i++)
                     _paletteSrc[i] = _palMirror[i] = MapPalette[i];
             _palDirty = 0xFF;
             TitleScreen = EndingScreen = false;
+            // $8E17-$8E1F leaves both requests armed for the first map NMI.
+            if (!fixtureHiddenRecord) RequestSceneGraphics(0x9F,0x9A,0x9A);
             Ppu.Chr0Bank = MapChrBank0;
             Ppu.Chr1Bank = MapChrBank1;
             Ppu.SetScroll(0, 0);
@@ -615,7 +672,7 @@ namespace Darkwing.Core
                 // already holds $BB is left alone, so its blink keeps phase while the cursor
                 // rests on it and restarts when the cursor comes back from a $73 re-seed.
                 var cur = Objects.Slots[cursor];
-                if (cur.AnimNumber != 0xBB) EnemyBehaviors.SetAnim(cur, 0xBB);
+                if (MapTier != 6 && cur.AnimNumber != 0xBB) EnemyBehaviors.SetAnim(cur, 0xBB);
             }
             FrameParity++;                                     // $8000-$8002
             Oam.PublishToOam();
@@ -654,7 +711,7 @@ namespace Darkwing.Core
             }
             for (int i = 0; i < 16; i++)                        // $9502-$950C: literal → $0310 AND $0330
                 _paletteSrc[16 + i] = _palMirror[16 + i] = Bank2[0x953C - 0x8000 + i];
-            SetChrAndUpload(0x9F, 0x99, 0x99);                  // $9513-$951B: $1A/$1B requests + $18
+            RequestSceneGraphics(0x9F, 0x99, 0x99);             // $9513-$951B: $1A/$1B requests + $18
             TitleSlot(0, 0xA3, 0x0028, 0x009B);                 // $951D-$953A: the logo
             TitleSlot(1, 0xBC, 0x0000, 0x00DC);                 // $9202-$9213: PRESS START
             Objects.Slots[1].Flags = 0xA4;                      // $920C-$920E STA $0400,X = #$A4
@@ -796,18 +853,63 @@ namespace Darkwing.Core
         /// Records are [addrHi][addrLo][count][data…], ended by an addrHi with bit 7 set
         /// ($8011 CMP #$FF), and count is the exact number of $2007 writes ($8031 DEX /
         /// $8032 BNE $8029) — one less than $C119's queue convention.</summary>
-        public void RunBank2Task(int task)
+        public void RunBank2Task(int task) => DrawBank2Task(task, -1, long.MaxValue);
+
+        private long _clearMapDrawThrough = -1;
+        private long[] _inlineDrawEntries = System.Array.Empty<long>();
+        private int _inlineDrawToYield;
+
+        private void TrackInlineDraw(int task, int prelude, int taskCycles)
         {
-            int p = ((Bank2[0x43 + task] << 8) | Bank2[0x3D + task]) - 0x8000;   // $8000/$8005
-            while ((Bank2[p] & 0x80) == 0)
+            if (LastSectionEntryCycles.Length == 0 || (task == 2 && Flow?.World.CompletedCount != 6)) return;
+            long threshold = PhysicalFrames.PollNmiThreshold;
+            long first = LastSectionEntryCycles[0] + prelude;
+            long last = LastSectionEntryCycles[LastSectionEntryCycles.Length-1] + prelude;
+            // An interrupt inside this writer finds slot 0 Running, rendering off
+            // and the PRG bank stable. Its service has no DMA parity dependence.
+            if (last >= threshold || first+taskCycles <= threshold ||
+                !TryMeasureNativeNmiPublication(0,0,0,0,out int publication,out _)) return;
+            _inlineDrawEntries = LastSectionEntryCycles;
+            _inlineDrawToYield = prelude + taskCycles + ResetResidentTiming.SceneAfterDraw(task)
+                + FrameScheduler.NmiEntryCycles + publication + NmiTiming.ProcessTimerCycles(RunningSlot0,TimerOne)
+                + MissionClock.BankGateCycles;
+        }
+
+        internal void FinishInlineDraw()
+        {
+            if (_inlineDrawEntries.Length == 0) return;
+            if (NmiAudioTimingSupported)
+                Clock.CommitAfterInlineWork(_inlineDrawEntries, _inlineDrawToYield+LastNmiAudioServiceCycles,
+                    PhysicalFrames.PollNmiThreshold);
+            _inlineDrawEntries = System.Array.Empty<long>();
+        }
+
+        internal void StartClearMapDraw(bool stopSoundAccepted, bool mapSoundAccepted)
+        {
+            if (Bank2 == null || LastSectionEntryCycles.Length == 0) return;
+            int prelude = ResetResidentTiming.ClearMapPrelude(stopSoundAccepted, mapSoundAccepted);
+            long entry = LastSectionEntryCycles[LastSectionEntryCycles.Length - 1] + prelude;
+            // All admitted scheduler phases have completed these writes before the next NMI.
+            _clearMapDrawThrough = System.Math.Max(0, PhysicalFrames.PollNmiThreshold - entry);
+            TrackInlineDraw(2, prelude, DrawBank2Task(2, -1, _clearMapDrawThrough));
+        }
+
+        internal long StartEndingPanelDraw(int task)
+        {
+            long through = long.MaxValue;
+            if (LastSectionEntryCycles.Length != 0)
+                through = PhysicalFrames.InputSampleCycle - 1 - LastSectionEntryCycles[LastSectionEntryCycles.Length - 1]
+                    - ResetResidentTiming.EndingPanelPrelude();
+            TrackInlineDraw(task, ResetResidentTiming.EndingPanelPrelude(), DrawBank2Task(task, -1, through));
+            return through;
+        }
+
+        internal int DrawBank2Task(int task, long after, long through)
+        {
+            return ResetResidentTiming.VisitBank2Task(Bank2, task, (cycle, address, value) =>
             {
-                Ppu.WriteRegister(0x2006, Bank2[p]);                  // $8015
-                Ppu.WriteRegister(0x2006, Bank2[p + 1]);              // $801D
-                int count = Bank2[p + 2];                             // $8023 TAX
-                for (int i = 0; i < count; i++)
-                    Ppu.WriteRegister(0x2007, Bank2[p + 3 + i]);      // $8029/$802B
-                p += 3 + count;
-            }
+                if (cycle > after && cycle <= through) Ppu.WriteRegister(address, value);
+            });
         }
 
         /// <summary>$9E02-$9E15 / $A902-$A915: 16 bytes → $0300 AND $0320, 16 bytes → $0310 AND
@@ -821,18 +923,30 @@ namespace Darkwing.Core
             }
         }
 
-        /// <summary>$1A/$1B are the CHR request bytes the NMI applies as bank = value &amp; $7F
-        /// (see <see cref="WorldPrelude"/>), $18 is the $C059 palette-upload flag.</summary>
-        private void SetChrAndUpload(byte req1A, byte req1B, byte flag18)
+        /// <summary>$C047-$C059 consumes the two CHR requests and the palette flag together at vblank.</summary>
+        private void RequestSceneGraphics(byte chr0, byte chr1, byte paletteFlag)
         {
-            Ppu.Chr0Bank = (byte)(req1A & 0x7F);
-            Ppu.Chr1Bank = (byte)(req1B & 0x7F);
-            _palDirty = flag18;
+            Player.ChrLatch0 = chr0;
+            Player.ChrLatch1 = chr1;
+            SetPaletteUploadFlag(paletteFlag);
         }
 
         /// <summary>$EE5C/$9322: <code>LDA #$FF / STA $18</code> — flag the $C059 upload without
         /// touching the $1A/$1B requests (the ending's third scene keeps the ones $DD57 loaded).</summary>
         private void SetPaletteUploadFlag(byte flag) => _palDirty = flag;
+
+        // Bank 6 $ABDB-$AC01 writes the same four colors to the live and unfaded palettes.
+        private void ApplySpitterPalette(byte offset)
+        {
+            int start = 0xAC20 - 0x8000 + offset;
+            for (int i = 0; i < 4; i++)
+            {
+                byte color = _bank6[start + i];
+                _palMirror[0x0C + i] = color;
+                _paletteSrc[0x0C + i] = color;
+            }
+            SetPaletteUploadFlag(0xFF);
+        }
 
         /// <summary>One ending scene sprite: the $9E00/$A900/$9280 seeds write $04D0=$80 and
         /// $0400 with the high coordinate bytes already zeroed, so X/Y are the page-low pair.</summary>
@@ -843,7 +957,7 @@ namespace Darkwing.Core
             s.Flags = flags;                         // $0400,X
             s.Behavior = 0;
             s.X = x; s.Y = y;                        // $04F0/$0500, $0510/$0520
-            s.ScreenX = (byte)x; s.ScreenY = (byte)y;
+            // The following $F89A walk projects world coordinates into $0440/$0450.
             EnemyBehaviors.SetAnim(s, anim);         // $FA6C: number, timer and frame
         }
 
@@ -855,7 +969,7 @@ namespace Darkwing.Core
         {
             BlitBank2Palette(0xA94C, 0xA95C);                        // $A902/$A90B
             EndingSlot(1, 0x80, 0x007C, 0x005B, 0x56);               // $A919/$A92E/$A933
-            SetChrAndUpload(0x8C, 0x9E, 0x8C);                        // $A938-$A940
+            RequestSceneGraphics(0x8C, 0x9E, 0x8C);                  // $A938-$A940
             RenderOn();                                               // $A942 JSR $F90C
             EndingScreen = true; MapScreen = false; WorldRunning = false;
         }
@@ -868,7 +982,7 @@ namespace Darkwing.Core
             BlitBank2Palette(0x9E68, 0x9E78);                         // $9E02/$9E0B
             EndingSlot(1, 0x80, 0x008C, 0x0067, 0xAF);                // $9E19/$9E40/$9E4A
             EndingSlot(2, 0x80, 0x0088, 0x0087, 0xB0);                // $9E1F/$9E45/$9E4F
-            SetChrAndUpload(0x84, 0x9B, 0x84);                         // $9E54-$9E5C
+            RequestSceneGraphics(0x84, 0x9B, 0x84);                   // $9E54-$9E5C
             RenderOn();                                                // $9E5E JSR $F90C
             EndingScreen = true; MapScreen = false; WorldRunning = false;
         }
@@ -876,27 +990,58 @@ namespace Darkwing.Core
         /// <summary>$9280's seeds, run after its <code>LDX #$F0 / JSR $FEFF</code> 240-frame
         /// hold: four anim slots ($2F/$AE/$C6/$C5), the velocity bytes the scene's falling
         /// sprites need ($0530=$19, $0542=3, $0544=7), the sprite palette $93B8 → $0310/$0330,
-        /// $18=$FF and $97=$04 + one $F89A walk. $9326's flight branch tests
-        /// <code>LDA $04D0 / AND #$0F / CMP #$02</code>; after $C95C cleared slot 0 it is $0, so
-        /// the $F55E/$F51B flight (still unported, task #6) is NOT taken and the routine RTS-es
-        /// at $934B.</summary>
+        /// $18=$FF and $97=$04 + one $F89A walk. Slot 3 becomes active during the jump at $9385.</summary>
         public void EndingScene9280()
         {
             var o = Objects;
             EndingSlot(1, 0x90, 0x00FF, 0x00A4, 0x2F);                 // $92A7/$92AC/$92B1
-            o.Slots[1].XVelFrac = 0x19;                                 // $92DF STA $0530,X
+            o.Slots[1].XVelInt = 0; o.Slots[1].XVelFrac = 0x19;          // $92C5/$92DF
             EndingSlot(2, 0x80, 0x0000, 0x00AC, 0xAE);                 // $9294/$92F4/$92EF
             o.Slots[2].XVelInt = 0x03;                                  // $92E4 STA $0542
-            EndingSlot(3, 0x00, 0x0000, 0x0000, 0x00);                  // $9297/$92BF/$92C8
-            o.Slots[3].Active = true;
+            o.Slots[2].XVelFrac = 0;                                    // $92D1
             EndingSlot(4, 0x80, 0x0000, 0x00B7, 0xC6);                 // $929A/$9300/$92FB
             o.Slots[4].XVelInt = 0x07;                                  // $92E9 STA $0544
+            o.Slots[4].XVelFrac = 0;                                    // $92D4
             EndingSlot(5, 0xA0, 0x00A0, 0x00D0, 0xC5);                 // $92A2/$930C/$9311
-            o.Slots[5].Active = true;
             for (int i = 0; i < 16; i++)                                // $9314-$9320
                 _paletteSrc[16 + i] = _palMirror[16 + i] = Bank2[0x93B8 - 0x8000 + i];
             SetPaletteUploadFlag(0xFF);                                  // $9322 LDA #$FF / STA $18
             EndingScreen = true;
+        }
+
+        internal bool StepEndingRide()
+        {
+            var slots = Objects.Slots;
+            var bike = slots[1];
+            var rider = slots[3];
+            if ((slots[0].StateLow & 15) == 0) // $9352 after the previous walk returns
+            {
+                EnemyBehaviors.IntegrateXPos(slots[4]);
+                EnemyBehaviors.IntegrateXNeg(bike);
+                if ((byte)bike.X < 0x80)
+                {
+                    EnemyBehaviors.IntegrateXPos(slots[2]);
+                    if ((byte)slots[2].X >= 0x6A)
+                    {
+                        slots[0].StateLow += 2;
+                        EnemyBehaviors.SetAnim(bike, 0xB3);
+                        bike.Y = (ushort)((bike.Y & 0xFF00) | 0x80);
+                        EndingSlot(3, 0x80, 0x80, 0x80, 0xB4);
+                        rider.XVelFrac = rider.YVelFrac = 0xD9;
+                        rider.XVelInt = 1;
+                        rider.YVelInt = 1;
+                    }
+                }
+            }
+            if ((slots[0].StateLow & 15) == 2) // $9326 before the next walk
+            {
+                EnemyBehaviors.IntegrateYRising(rider);
+                EnemyBehaviors.IntegrateXNeg(rider);
+                if ((byte)rider.X < 0x40) slots[5].Flags = 0x80;
+                if ((byte)rider.X < 0x3C) return false;
+            }
+            ResidentWalk();
+            return true;
         }
 
         /// <summary>True while a bank-2 intro story scene owns the frame ($C66B <c>$8F00</c>,
@@ -1009,6 +1154,7 @@ namespace Darkwing.Core
                 int d = (s0.Y & 0xFF) - Player.ScrollY;            // $916E SEC / SBC $FA
                 if (d < 0) d -= 0x10;                              // $9176/$9178 SBC #$0F with C=0
                 Player.ScrollStep = (byte)d;                       // $9179 STA $10
+                NativeVram?.AssignPaletteScratch(Player.ScrollStep);
                 IntroVerticalScroll();                             // $917B JSR $F7E0
                 if (Player.ScrollYRow != 0 || Player.ScrollY != 0xA4) return true;   // $917E…$9186
                 _intro9100Stage = 2;
@@ -1218,12 +1364,15 @@ namespace Darkwing.Core
         /// return before reaching a poll (loader, reload, entry freeze) leave both latched.</summary>
         public byte HeldP1 => _prevHeld;
         public int LastInputHookCycles { get; private set; }
+        /// <summary>Number of completed controller reads since startup, including resident loops.</summary>
+        public long InputPollCount { get; private set; }
 
         /// <summary>$C162–$C1B9: strobe the pads, latch held into $16 and its edge into $14.
         /// Bank 7's resident loop ($C9AC/$C792) polls at the head of its own iteration, so the
         /// title/dialog/map/mission-load frames poll too, not only the world dispatcher.</summary>
         private void PollInput(in NesButtons pad1)
         {
+            InputPollCount++;
             InputTiming.PollResult input = InputTiming.Poll(pad1.ToByte(), 0, _prevHeld, 0);
             PressedP1 = input.PressedP1;
             _prevHeld = input.HeldP1;
@@ -1278,11 +1427,18 @@ namespace Darkwing.Core
         /// then the main-loop body. This is the host/replay entry point.</summary>
         public void AdvanceFrame(in NesButtons pad1, in NesButtons pad2 = default)
         {
+            LastClockCardBodyCycles = -1;
+            if (Clock.Stage == MissionClock.Phase.InputSample && !Clock.CompleteTail(MissionTail)) MissionTail.Finish();
             if (Clock.Stage == MissionClock.Phase.Running) { AdvanceRunningFrame(); return; }
+            _nmiInputHookCycles = InputTiming.Poll(pad1.ToByte(), 0, _prevHeld, 0).HookCycles;
             BeginClockNmi();
+            BeginSectionClockNmi();
+            int maskStore = ResidentMaskStore(out bool bodyRendering, out int maskPublication);
             BeginNmi();
-            PhysicalFrames?.CompleteFrame((Ppu.Mask & 0x18) != 0);
+            PhysicalFrames?.CompleteFrame(maskStore >= 0 && ResidentStoreBeforePreRender(maskStore, maskPublication)
+                ? bodyRendering : (Ppu.Mask & 0x18) != 0);
             CompleteClockNmi();
+            CompleteSectionClockNmi();
             BeginNativeVramBody();
             if (Flow != null) Flow.Step(in pad1);
             StepBody(in pad1, in pad2);
@@ -1298,12 +1454,16 @@ namespace Darkwing.Core
             StepBody(in pad1, in pad2);
         }
 
-        /// <summary>$C0A1 NMI: frame latches, CHR/palette/text uploads, then the main body.
-        /// <paramref name="bracket"/> is $9A=1: the NMI interrupted a Running pass.</summary>
+        /// <summary>The live $9A publication gate, including the $DA68 victory wait inside $CAFC.</summary>
+        public bool MissionPublicationBlocked => Player.VictoryWaitBlocksPublication
+            || (MissionTail != null && MissionTail.Active && MissionTail.Busy);
+
+        /// <summary>$C0A1 NMI: frame latches, CHR/palette/text uploads, then the main body.</summary>
         private void BeginNmi(bool bracket = false)
         {
+            bracket |= MissionPublicationBlocked;
             _parityStepped = false;
-            _oamPublished = false;
+            _oamPublished = bracket;
             if ((Ppu.Ctrl & 0x80) == 0)
             {
                 LastNmiAudioServiceCycles = 0;
@@ -1311,7 +1471,7 @@ namespace Darkwing.Core
                 return;
             }
             if (!bracket) Flow?.BeginResetNmiTiming(_fadeFrame, _fadeLevel, _paletteSrc);
-            PublishNativeVram(bracket ? (byte)1 : (byte)0, false);
+            PublishNativeVram(bracket ? (byte)1 : (byte)0, NativeVram?.TilesAwaitingPublication == true);
             NmiCounter++;
             // $C006: LDA $F0 / ORA $9A / BEQ $C00F / JMP $C0A1 — a blanked frame keeps the last
             // latched picture, and the $18/$19/$1A/$1B/$1C/$1D latches stay armed for the next
@@ -1329,20 +1489,26 @@ namespace Darkwing.Core
                     _nmiMaskRequest = null;
                 }
             }
-            if (DeferLoaderNmiAudio())
+            bool canonicalSectionAudio = SectionClock?.Active == true && SectionClock.CanonicalImmediateNmiAudio;
+            if (!canonicalSectionAudio && DeferLoaderNmiAudio())
             { LastNmiAudioServiceCycles=0;NmiAudioTimingSupported=true; }
-            else DrainAudioQueue();        // $C0DC/$C0F6, or $FF8C after an interrupted switch
+            else DrainAudioQueue();        // immediate NMI, or the section clock's equivalent common audio state
             if (!bracket) Flow?.CompleteResetNmiTiming();
         }
 
         private void StepBody(in NesButtons pad1, in NesButtons pad2)
         {
+            _resumedVictoryWait = false;
+            _sectionReturnCycles = -1;
             if (ResidentProcess != null)
             {
-                if (Flow == null || Flow.ResidentInputHookReady) PollInput(in pad1);
+                // $DE86 streams inline. After a clear, $D969 draws the map inline as well.
+                // An NMI in either loop returns to that work without reading $4016.
+                bool readPad = !_residentWorldStaging && (Flow == null || Flow.ResidentInputHookReady);
+                if (readPad) PollInput(in pad1);
                 PublishToOamOnce();
-                ResidentProcess(pad1);
-                if (ResidentProcess != null || !WorldRunning)
+                ResidentProcess(readPad ? pad1 : NesButtons.FromByte(_prevHeld));
+                if (ResidentProcess != null || !WorldRunning || _sectionFadeStage != 0)
                 {
                     Ppu.Render(Framebuffer);
                     Frame++;
@@ -1353,10 +1519,22 @@ namespace Darkwing.Core
             }
             if (_sectionFadeStage != 0)
             {
+                // $FF06 resumes through the pad hook during $C276 and on return to $E38D.
+                PollInput(in pad1);
                 if (Ppu.Mask != 0) PublishToOamOnce();
                 if (_sectionFadeStage == 1)
                 {
-                    if (TickResidentFade())
+                    // Every $C2A7 yield commits the resident body. Capture the pre-step values:
+                    // Measure(6) itself applies the ramp on frames where (_fadeFrame & 3) == 0.
+                    byte fadeFrame = _fadeFrame, fadeLevel = _fadeLevel;
+                    bool fadeDone = TickResidentFade();
+                    if (_clockNmi && Clock.Stage == MissionClock.Phase.Body && PhysicalFrames != null)
+                    {
+                        var fadeWork = ResetResidentTiming.Measure(6, fadeFrame, fadeLevel,
+                            Player.StateTimer, _paletteSrc, Bank2, (byte)Oam.OamCursorBytes);
+                        Clock.CommitResidentBody(_nmiInputHookCycles, fadeWork, PhysicalFrames.PollNmiThreshold);
+                    }
+                    if (fadeDone)
                     {
                         Objects.ClearForSectionLoad(); Oam.HideShadow(); // $C24B/$C24E, before the yield
                         _sectionFadeStage = 2;
@@ -1398,6 +1576,10 @@ namespace Darkwing.Core
             // $C2A7/$FF06 — so no input, player or anim update happens until it returns.
             if (_sectionStage != 0)
             {
+                // $E451 and each $C2A7 fade yield resume through the scheduler's
+                // $FECF/$C162 input continuation before $E454/$C2AA. The pre-frame
+                // RAM export therefore observes that store in the following record.
+                if (_sectionStage >= 2) PollInput(in pad1);
                 if (Ppu.Mask != 0) PublishToOamOnce();
                 // The NMI of this frame consumes any latch set on a previous frame; do it
                 // before the stage advances so the tail frame keeps $1A/$1B = $80/$90.
@@ -1457,6 +1639,7 @@ namespace Darkwing.Core
                 Frame++;
                 return;
             }
+            int selectCycles = MeasureSelectCycles(pressed);
             if (!_pauseActive && (pressed & 0x20) != 0 && Player.LevelActive >= 0 && PauseGuardAllows(Player.State)
                 && Player.GasEnergyLo != 0) ToggleSpecialWeapon(); // $C9B3-$CA14
             // $CA17…$CA3D: a fresh Start outside the four guarded $50 states plays SFX $1C and
@@ -1485,6 +1668,7 @@ namespace Darkwing.Core
             // resolve), the frame belongs to the death service $CB01 → resolve $D41B, whose
             // tail is JMP $FF06 — it never RTS-es back to $CA43, so the scroll service,
             // spawner, door check and animation engine are all skipped for that frame.
+            bool resumingCard = Player.IntroCardPhase;
             if (_entryReturnPending)
             {
                 // The $D993 RTS (map) or the $D469 yield (checkpoint respawn) lands on $CA43: the
@@ -1497,13 +1681,18 @@ namespace Darkwing.Core
             }
             else if ((Objects.Slots[0].StateLow & 0x80) != 0)
             {
-                BeginMissionHeadTiming();
+                BeginMissionHeadTiming(selectCycles);
+                _resumedVictoryWait = Player.VictoryWaitBlocksPublication;
                 Player.Step(HeldP1, pressed);
-                // $CE39 is called from inside the player's state machine and writes the
-                // projectile slot there, so the bank-6 dispatch finds it live in the SAME
-                // frame: gold_b_attack f30 has $04D0 = $81 and $0540 = $04 (the $82F0 init
-                // ran) plus X = $3B + one 4 px step. Committing after RunWorldServices
-                // would put every bullet one frame behind.
+                if (Player.State == 0x14 && Flow != null)
+                {
+                    Flow.BeginBonusDialog();
+                    PublishToOamOnce();
+                    Ppu.Render(Framebuffer);
+                    Frame++;
+                    return;
+                }
+                // Direct PlayerCore callers may have left a request before this dispatcher was attached.
                 if (Player.HasPendingFire)
                 {
                     Player.HasPendingFire = false;
@@ -1539,6 +1728,9 @@ namespace Darkwing.Core
                     _sectionAfterDeath = true;
                     BeginResidentFade(false);
                 }
+                // $CB01 yields without an actor walk. The preceding NMI has still published
+                // this frame's OAM and palette, including the first frame of a checkpoint fade.
+                Ppu.Render(Framebuffer);
                 Frame++;
                 return;
             }
@@ -1559,12 +1751,21 @@ namespace Darkwing.Core
                 Hud.Refresh(Player);
                 Player.CardPass.ContinueFrame(FrameParity);
                 Player.CardPass.Finish();
+                CommitCardYield(resumingCard);
                 Ppu.Render(Framebuffer);
                 Frame++;
                 return;
             }
             if (Player.YieldOnlyFrame)
             {
+                if (Player.CardWaitRemaining != 0) CommitCardYield(resumingCard);
+                else if (Clock.Stage == MissionClock.Phase.Body && Player.VictoryYieldCycles >= 0)
+                {
+                    int head = _resumedVictoryWait ? 0 : LastMissionHeadCycles + 6;
+                    if (_resumedVictoryWait || LastMissionHeadCycles >= 0)
+                        Clock.CommitYieldBody(InputTiming.ResumeCallCycles + _nmiInputHookCycles +
+                            InputTiming.ResumeEpilogueCycles + head + Player.VictoryYieldCycles, PhysicalFrames.PollNmiThreshold);
+                }
                 ConsumeChrLatch();
                 Ppu.Render(Framebuffer);
                 Frame++;
@@ -1647,20 +1848,15 @@ namespace Darkwing.Core
             // the real flag byte. Force-arming it every frame kept the player composited
             // through the death freeze (gold_w05 f656 has $04D0 = $00).
             s0.Active = (s0.StateLow & 0x80) != 0;
-            s0.Flags = (byte)(0x90 | (Player.FacingRight != 0 ? 0x40 : 0) | 0x10);
+            s0.Flags = Player.Flags; // $0400 includes the background priority set by $EBDB.
             s0.X = Player.X;
             s0.Y = Player.Y;
             // Spawner + cull ($8090/$802F): placements activate as their cell scrolls in.
             // The nametable itself is only written by the $E698 band stream (Player.StageBand)
-            // and by the redraw services; this frame updates the scroll registers.
-            if (TileMap != null) { TileMap.CameraY = Player.ScrollY; TileMap.SetScroll(Player.ScrollX); }
-            if (Objects?.Placements != null)
-            {
-                // Spawner ($8090); culling happens per-slot in OamDispatcher
-                // ($802F semantics: ±16 screens, onscreen bit at high==0).
-                Objects.SpawnFromPlacements(Player.ScrollX,
-                    (ushort)((Player.ScrollYRow << 8) | Player.ScrollY), Player.ScrollMode);
-            }
+            // and by the redraw services. $FC/$FD and $FA reach the PPU at the
+            // next publishing NMI ($C08B/$C090/$C09E).
+            if (TileMap != null) TileMap.CameraY = Player.ScrollY;
+            SpawnAtCurrentScroll();
             // $CA75/$CA79: LDA $66 / BMI $CA7C — the zone service is skipped while a door
             // has flagged $66 negative, but $CA7C JSR $EFBE is the FALL-THROUGH of that same
             // block, so the palette-patch service runs on every world frame either way.
@@ -1672,9 +1868,19 @@ namespace Darkwing.Core
             if (!Player.IntroCardPhase)
             {
                 if ((sbyte)Player.PendingMissionFlag >= 0) RunZoneService();
+                else
+                {
+                    // $CA77 branches directly to $CA7C. No $EDF1 call ran on this pass.
+                    LastZoneServiceCycles = 0;
+                    ZoneTimingUnsupported = null;
+                }
                 RunPaletteScript();
             }
             Enemies?.RunFrame();
+            // Platform carry and other actor contact write the player's world coordinates
+            // before the bank-5 sprite walk reads slot zero ($04F0/$0510).
+            s0.X = Player.X;
+            s0.Y = Player.Y;
             // $CA8F: the cell byte ($32),$22 picks the pass — $14 keeps the bank-5 walk, and
             // $34/$56/$76/$97/$B5/$98 switch to bank 4 ($CAC5 → $CAD1 JSR $9800): the copy is
             // instruction-identical but reads its own anim/part/coord tables. The boss arenas
@@ -1721,9 +1927,9 @@ namespace Darkwing.Core
         /// a zone jump re-enters the placement list mid-level.</summary>
         private void RunZoneService()
         {
-            BeginZoneServiceTiming();
+            byte cell = TileMap?.GridByte(Player.CellIndex) ?? 0; // LDY $22 / LDA ($32),Y
+            BeginZoneServiceTiming(cell);
             if (Sections == null || TileMap == null || Objects == null) return;
-            byte cell = Player.CellGridByte;          // ($32),$22
             byte yLo = (byte)(Player.ScrollY & 0xFF);  // $FA
             byte xLo = (byte)(Player.ScrollX & 0xFF);  // $FC
             switch (_worldId < 8 ? _worldId : (byte)0)
@@ -1956,13 +2162,18 @@ namespace Darkwing.Core
             ZoneFlagPalette();                            // $EF90 JMP $EE5C
         }
 
-        /// <summary>$C2F9: reload the 16 BG entries into $0300 AND $0320.</summary>
-        private void ZoneBgPalette(byte index)
+        /// <summary>$C2F9 as called directly by behavior 46: reload both BG mirrors and
+        /// return A from the final loop iteration (the sixteenth byte), without setting $18.</summary>
+        private byte LoadBackgroundPalette(byte index)
         {
             var bg = new byte[16];
             Sections.ReadBgPaletteByIndex(index, bg);
             SetPaletteSource(bg, 0);
+            return bg[15];
         }
+
+        /// <summary>$C2F9: reload the 16 BG entries into $0300 AND $0320.</summary>
+        private void ZoneBgPalette(byte index) => LoadBackgroundPalette(index);
 
         /// <summary>$C319: reload the 16 sprite entries into $0310 AND $0330.</summary>
         private void ZoneSpritePalette(byte index)
@@ -1990,18 +2201,197 @@ namespace Darkwing.Core
         /// fade's last step does not yield, it RTS-es to $CA75, so that frame runs the
         /// object/enemy/OAM services but NOT the player dispatcher ($CAFC ran earlier).
         /// </summary>
+        private void StreamSectionStage(bool worldLoad = false)
+        {
+            StreamSectionLoadCandidates();
+            if (!SectionClock.Active)
+            {
+                // Keep the partially advanced semantic state, but finish through the existing
+                // untimed path whenever independent candidate timelines cannot be represented.
+                FallbackSceneLoad();
+                return;
+            }
+            if (!SectionCandidatesAtExit())
+            {
+                if (!SectionClock.Active) FallbackSceneLoad();
+                return;
+            }
+            if (!_sectionCompletionPending && worldLoad && _worldId >= 7)
+            {
+                _sectionCompletionCycles = ResetResidentTiming.MeasureLoaderCompletion(_worldId).Cycles;
+                _sectionCompletionPending = true;
+            }
+            if (!_sectionCompletionPending)
+            {
+                if (_sectionAnchorSteps == null) BeginInterruptedPlacementScan();
+                if (_sectionAnchorSteps != null && !FinishPlacementScan()) return;
+                _sectionPlacementPrefix?.RestoreBeforeFullPass();
+                AnchorAndSpawnPlacements();                 // $DE93-$DEA1, exactly once
+                if (Objects.LastPlacementAnchorCycles < 0 || Objects.LastPlacementSpawnCycles < 0)
+                    throw new System.NotSupportedException(
+                        "Section placement price: anchor=" + (Objects.PlacementAnchorTimingUnsupportedReason ?? "ok")
+                        + ", spawn=" + (Objects.PlacementSpawnTimingUnsupportedReason ?? "ok")
+                        + ", section=" + _sectionRequested + ", scroll=" + Player.ScrollX.ToString("X4")
+                        + "/" + Player.ScrollYRow.ToString("X2") + ", count=" + Objects.Placements?.ObjectCount);
+                _sectionCompletionCycles = ResetResidentTiming.MeasureSectionCompletion(
+                    Objects.LastPlacementAnchorCycles, Objects.LastPlacementSpawnCycles).Cycles - _sectionAnchorPaid;
+                _sectionCompletionPending = true;
+            }
+            // Placement has already run atomically. Never pretend that an NMI-crossing
+            // $DE93-$E3ED tail committed at its start: until instruction continuation exists,
+            // stop the diagnostic replay instead of emitting a plausible but false timeline.
+            if (SectionClock.BudgetCycles <= _sectionCompletionCycles)
+                throw new System.NotSupportedException("NMI inside section $DE93-$E3ED completion: budget="
+                    + SectionClock.BudgetCycles + ", tail=" + _sectionCompletionCycles + ", anchor="
+                    + Objects.LastPlacementAnchorCycles + ", spawn=" + Objects.LastPlacementSpawnCycles
+                    + ", candidates=" + SectionClock.Candidates + ", section=" + _sectionRequested);
+            if (!SectionClock.Complete(_sectionCompletionCycles))
+                throw new System.NotSupportedException(SectionClock.Unsupported ?? "Section completion clock stopped");
+            if (worldLoad)
+            {
+                _worldPlacementsReady = _worldId < 7;
+                _residentWorldStaging = false;
+                FinishSceneLoadStream();
+            }
+            else
+            {
+                FinishSectionLoadStream();
+                _clockArenaFade = !_sectionAfterDeath && SectionTable.UsesInternalEngine(Player.CheckpointId);
+                if (_clockArenaFade)
+                {
+                    var starts = new long[SectionClock.Candidates];
+                    for (int i=0; i<starts.Length; i++) starts[i]=SectionClock.CandidateCycle(i);
+                    Clock.Drop();
+                    _clockArenaFade=Clock.CommitAfterInlineWork(starts,_sectionCompletionCycles,PhysicalFrames.PollNmiThreshold);
+                }
+                _sectionStage = 2;
+            }
+        }
+
+        private void ResetPlacementContinuation()
+        {
+            _sectionCompletionPending = false;
+            _sectionCompletionCycles = -1;
+            _sectionAnchorSteps = null;
+            _sectionAnchorNext = null;
+            _sectionAnchorPaid = 0;
+            _sectionPlacementPublished = 0;
+            _sectionPlacementPrefix = null;
+        }
+
+        // The display is off during both the anchor scan and the first spawner walk.
+        // Cursor writes are observable across an NMI even before a slot is allocated.
+        private void BeginInterruptedPlacementScan()
+        {
+            const int entry = ResetResidentTiming.SectionAnchorEntryCycles;
+            long threshold = PhysicalFrames.PollNmiThreshold;
+            if (threshold - SectionClock.StreamCycleMax <= entry || Objects?.Placements == null) return;
+            if (!Objects.TryScanPlacementAnchor(Player.ScrollX, Player.ScrollYRow,
+                    out _sectionPlacementAnchor, out int anchorCycles, out _)) return;
+            bool inSpawner = SectionClock.BudgetCycles > entry + anchorCycles - 12;
+            int mode = Player.ScrollMode & 15;
+            ushort scrollY = (ushort)((Player.ScrollYRow << 8) | Player.ScrollY);
+            if (inSpawner)
+            {
+                if (mode != 1 && mode != 4 && mode != 8) return;
+                if (!Objects.MeasurePlacementSpawn(Player.ScrollX, scrollY, Player.ScrollMode, _sectionPlacementAnchor,
+                        null, out int spawnCycles, out _)) return;
+                if (threshold - SectionClock.StreamCycleMax >
+                    ResetResidentTiming.MeasureSectionCompletion(anchorCycles, spawnCycles).Cycles) return;
+            }
+            var steps = new System.Collections.Generic.List<LevelTileMap.StagingTimingStep>();
+            Objects.TryMeasurePlacementAnchorCycles(Player.ScrollX, Player.ScrollYRow, out _, out _, steps);
+            _sectionPlacementNextPc = 0x807B;
+            ObjectSystem.PlacementPrefix prefix = null;
+            if (inSpawner)
+            {
+                prefix = new ObjectSystem.PlacementPrefix(steps);
+                prefix.Step(0x807B, 3); prefix.Step(0x807D, 3); prefix.Step(0x807F, 6);
+                prefix.Step(0xDEA1, 6);
+                if (!Objects.MeasurePlacementSpawn(Player.ScrollX, scrollY, Player.ScrollMode, _sectionPlacementAnchor,
+                        prefix, out _, out _)) return;
+                _sectionPlacementNextPc = prefix.NextPc;
+            }
+            int total = entry;
+            int lastPoll = entry;
+            foreach (var step in steps)
+            {
+                total += step.Cycles;
+                if (!PhysicalFrames.CReferencePolling || CReferenceControlFlow(step.Pc)) lastPoll = total;
+            }
+            if (SectionClock.BudgetCycles > lastPoll) return;
+            _sectionPlacementPrefix = prefix;
+            _sectionAnchorSteps = steps;
+            _sectionAnchorNext = new int[SectionClock.Candidates];
+            _sectionAnchorPaid = total;
+            for (int i = 0; i < _sectionAnchorNext.Length; i++)
+                SectionClock.AdvanceCandidate(i, entry, 0x8040, 0xDE9E);
+        }
+
+        private bool FinishPlacementScan()
+        {
+            long threshold = PhysicalFrames.PollNmiThreshold;
+            bool ready = true;
+            int first = _sectionAnchorSteps.Count, last = 0;
+            for (int i = 0; i < _sectionAnchorNext.Length; i++)
+            {
+                int pos = _sectionAnchorNext[i];
+                while (pos < _sectionAnchorSteps.Count)
+                {
+                    var step = _sectionAnchorSteps[pos++];
+                    ushort nextPc = pos == _sectionAnchorSteps.Count ? _sectionPlacementNextPc : _sectionAnchorSteps[pos].Pc;
+                    SectionClock.AdvanceCandidate(i, step.Cycles, nextPc, step.Pc);
+                    if (SectionClock.CandidateCycle(i) >= threshold
+                        && (!PhysicalFrames.CReferencePolling || CReferenceControlFlow(step.Pc)))
+                        break;
+                }
+                _sectionAnchorNext[i] = pos;
+                first = System.Math.Min(first, pos);
+                last = System.Math.Max(last, pos);
+                if (pos != _sectionAnchorSteps.Count || SectionClock.CandidateCycle(i) >= threshold) ready = false;
+            }
+            // The NMI does not read the inactive slot under construction. Its optional
+            // stores remain in each candidate's instruction position until all have
+            // executed them; the shared slot exposes the completed common prefix.
+            for (int n = first; n < last; n++)
+                if (_sectionAnchorSteps[n].Pc is 0x807B or 0x807D or 0x80C9)
+                    throw new System.NotSupportedException("Section NMI splits a placement cursor write at "
+                        + _sectionAnchorSteps[n].Pc.ToString("X4"));
+            while (_sectionPlacementPublished < first)
+            {
+                ushort pc = _sectionAnchorSteps[_sectionPlacementPublished++].Pc;
+                switch (pc)
+                {
+                    case 0x807B: Objects.CursorFwd = _sectionPlacementAnchor; break;
+                    case 0x807D: Objects.CursorRev = _sectionPlacementAnchor; break;
+                    case 0x80C9: Objects.CursorFwd = unchecked((byte)(Objects.CursorFwd + 1)); break;
+                    default: _sectionPlacementPrefix?.PublishSlotStore(pc); break;
+                }
+            }
+            return ready;
+        }
+
         private bool AdvanceSectionStage()
         {
             switch (_sectionStage)
             {
                 case 1:
+                    if (_sceneLoadStreaming)
+                    {
+                        if (SectionClock?.Active != true)
+                            throw new System.NotSupportedException(SectionClock?.Unsupported ?? "Section loader clock stopped");
+                        StreamSectionStage();
+                        return false;
+                    }
                     if (Player.StageSectionPass())
                     {
                         _sectionStage = 2;
-                        AnchorAndSpawnPlacements();        // $DE93-$DEA1
+                        AnchorAndSpawnPlacements();        // unclocked fixtures only
                     }
                     return false;
                 case 2:
+                    if (_clockArenaFade)
+                        CommitMapFlight(ResetResidentTiming.SectionSpawn(Player.ContinueCount, Player.WeaponSelected));
                     Player.FinishSectionLoad();          // $E3F0-$E406
                     RenderOn();                         // $E44E JSR $C158
                     _chrPending = true;                  // $E44E JSR $C158 re-enables rendering
@@ -2021,10 +2411,19 @@ namespace Darkwing.Core
                         if (Player.CheckpointId >= 2 && Player.CheckpointId <= 0x0E && (Player.CheckpointId & 1) == 0)
                             Player.IntroHoldFlag = 0x78;
                         BossBehaviors.DefeatTimer = Player.IntroHoldFlag;
-                        ResidentWalk(); // $E478/$C254 engine once before $C270
+                        ResidentWalk(SectionTable.UsesInternalEngine(Player.CheckpointId)); // $E478: $C254 or $C25F
+                        if (_clockArenaFade)
+                            CommitMapFlight(ResetResidentTiming.ArenaFadeStart(Player.CheckpointId, _paletteSrc, Oam.WalkCycles));
+                    }
+                    else if (_clockArenaFade && Clock.Stage==MissionClock.Phase.Body)
+                    {
+                        var work=ResetResidentTiming.MeasureArenaFadeResume(_fadeFrame,_fadeLevel,_paletteSrc);
+                        if (work.Commits) CommitMapFlight(work.Cycles);
+                        else _sectionReturnCycles=work.Cycles;
                     }
                     if (!StepFade()) return false;
                     _sectionStage = 0;
+                    _clockArenaFade = false;
                     return true;
             }
         }
@@ -2120,6 +2519,12 @@ namespace Darkwing.Core
         {
             if (Objects == null || Objects.Placements == null || Player.WorldId >= 7) return;
             Objects.AnchorPlacementCursors(Player.ScrollX, Player.ScrollYRow);
+            SpawnAtCurrentScroll();
+        }
+
+        private void SpawnAtCurrentScroll()
+        {
+            if (Objects?.Placements == null) return;
             Objects.SpawnFromPlacements(Player.ScrollX,
                 (ushort)((Player.ScrollYRow << 8) | Player.ScrollY), Player.ScrollMode);
         }
@@ -2160,7 +2565,7 @@ namespace Darkwing.Core
         {
             using var ms = new System.IO.MemoryStream();
             using var w = new System.IO.BinaryWriter(ms);
-            w.Write((int)4); // schema version
+            w.Write((int)6); // schema version
             w.Write(Frame);
             w.Write(FrameParity);
             w.Write(Player.HitLadder);
@@ -2184,6 +2589,12 @@ namespace Darkwing.Core
                 w.Write((byte)s.YVelInt); w.Write(s.YVelFrac);
             }
             Enemies?.SaveState(w);
+            w.Write(Player.SteelbeakReleased);
+            w.Write(_arenaHudParts);
+            w.Write(Player.PendingMissionFlag);
+            w.Write(Player.BonusReturnSection);
+            w.Write(Player.CheckpointId);
+            w.Write(Player.PendingEvent);
             return ms.ToArray();
         }
 
@@ -2192,7 +2603,7 @@ namespace Darkwing.Core
             using var ms = new System.IO.MemoryStream(data);
             using var r = new System.IO.BinaryReader(ms);
             int version = r.ReadInt32();
-            if (version != 4) throw new System.InvalidOperationException($"State schema {version} unsupported");
+            if (version < 4 || version > 6) throw new System.InvalidOperationException($"State schema {version} unsupported");
             Frame = r.ReadInt64();
             FrameParity = r.ReadByte();
             Player.HitLadder = r.ReadByte();
@@ -2216,6 +2627,16 @@ namespace Darkwing.Core
                 s.YVelInt = (sbyte)r.ReadByte(); s.YVelFrac = r.ReadByte();
             }
             Enemies?.LoadState(r);
+            Player.SteelbeakReleased = version >= 5 ? r.ReadByte() : (byte)0;
+            for (int i = 0; i < _arenaHudParts.Length; i++)
+                _arenaHudParts[i] = version >= 5 ? r.ReadByte() : (byte)0;
+            Player.PendingMissionFlag = version >= 6 ? r.ReadByte() : (byte)0;
+            Player.BonusReturnSection = version >= 6 ? r.ReadByte() : (byte)0;
+            if (version >= 6)
+            {
+                Player.CheckpointId = r.ReadByte();
+                Player.PendingEvent = r.ReadByte();
+            }
         }
     }
 }

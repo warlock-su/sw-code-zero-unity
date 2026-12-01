@@ -23,13 +23,16 @@ namespace Darkwing.Core
             switch (_clearStage)
             {
                 case 0:
+                    _game.CommitVictoryFadeEntry();
                     World.CurrentWorld = 8;
+                    _game.Oam.PrimeShadowCursor(4); // $D8D4/$D8D6 before the $DD57 loader.
                     _game.BeginResidentFade(false); _clearStage = 1; return;
                 case 1:
-                    if (_game.TickResidentFade())
+                    if (_game.TickWorldLoadFade())
                     { o.ClearForSectionLoad(); _game.Oam.HideShadow(); _clearStage = 2; }
                     return;
                 case 2: // $C251 yield returns into the extra $DD5A yield
+                    _game.CommitWorldLoadYield();
                     _clearStage = 3; return;
                 case 3:
                     _game.BeginSceneLoad(_decoder, 8); _game.Oam.HudActive = false;
@@ -55,7 +58,6 @@ namespace Darkwing.Core
                     _game.SyncScenePlayer(); p.XFrac = s0.XFrac;
                     p.HorizontalScroll(_game.TileMap.GridByte, _game.TileMap.FlagByte);
                     p.PrevPlayerX = p.X;
-                    _game.TileMap.SetScroll(p.ScrollX);
                     _game.ResidentWalk();
                     if (p.ScrollX != 0x100) return;
                     SeedClearScore(); _game.Oam.ReservedCursor = 0x98;
@@ -84,19 +86,25 @@ namespace Darkwing.Core
                     { CountClearPoint(); return; }
                     _clearWait = 120; _clearStage = 10; return;
                 case 10:
+                    _game.CommitClearScoreDelay(_clearWait);
                     if (--_clearWait != 0) return;
                     _game.BeginResidentFade(false); _clearStage = 11; return;
                 case 11:
-                    if (_game.TickResidentFade()) _clearStage = 12;
+                    if (_game.TickResidentDrawFade()) _clearStage = 12;
                     return;
                 case 12: // $D939 return, then $D93C-$D969
+                    bool stopSoundAccepted = _game.AudioQueueCanEnqueue;
                     _game.RenderOff(); _game.PlaySound(0xF0);
                     _game.FillVramPages(0x20, 0, 0); _game.ClearObjectRamAndScroll();
                     _game.Oam.ReservedCursor = 0; _game.Oam.HideShadow();
-                    World.StreamId = 7; World.CompletedCount++; _game.PlaySound(1);
+                    World.StreamId = 7; World.CompletedCount++;
+                    bool mapSoundAccepted = _game.AudioQueueCanEnqueue;
+                    _game.PlaySound(1);
+                    _game.StartClearMapDraw(stopSoundAccepted, mapSoundAccepted);
                     _clearStage = 13; return;
                 case 13:
                     BeginResidentMap(false);
+                    _game.FinishInlineDraw();
                     return;
             }
         }

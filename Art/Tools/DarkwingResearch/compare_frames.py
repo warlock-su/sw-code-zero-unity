@@ -5,6 +5,10 @@ Usage:
 """
 from __future__ import annotations
 import argparse
+import gzip
+import hashlib
+import io
+import json
 import struct
 import sys
 import zlib
@@ -177,6 +181,77 @@ def compare_route(original: Path, editor_path: Path, player_path: Path):
             "pixelEquivalence":all(x["pixelsDiff"]==0 for x in metrics if "pixelsDiff" in x)}
 
 
+def compare_frame_streams(native, sources, start=None, max_report=20):
+    """Compare every RGB frame at native poll = source poll + the supplied offset."""
+    from PIL import Image, ImageChops
+
+    def exact(stream, size):
+        data = stream.read(size)
+        if len(data) != size:
+            raise ValueError("Truncated frame stream")
+        return data
+
+    def bounds(stream, magic):
+        if exact(stream, len(magic)) != magic:
+            raise ValueError("Unexpected frame stream format")
+        first, last = struct.unpack("<II", exact(stream, 8))
+        if first < 1 or first > last:
+            raise ValueError("Invalid frame range")
+        return first, last
+
+    palette = b"".join(c.to_bytes(3, "big") for c in MESEN_2C02)
+    original_hash, native_hash = hashlib.sha256(), hashlib.sha256()
+    differences, parts = [], []
+    wrong_frames = wrong_pixels = 0
+    with gzip.open(native, "rb") as port:
+        first, last = bounds(port, b"DWIX1")
+        start = first if start is None else start
+        if not first <= start <= last:
+            raise ValueError("Requested start lies outside the native recording")
+        for _ in range(first, start):
+            exact(port, 256 * 240)
+        next_poll = start
+        for offset, source in sources:
+            with open(source, "rb") as golden:
+                low, high = bounds(golden, b"DWPG1")
+                if low + offset != next_poll or high + offset > last:
+                    raise ValueError(f"Gap, overlap or unexpected range in {source}")
+                failed = 0
+                for poll in range(low, high + 1):
+                    index, size = struct.unpack("<II", exact(golden, 8))
+                    if index != poll or not 0 < size <= 1024 * 1024:
+                        raise ValueError(f"Invalid PNG record at poll {next_poll}")
+                    with Image.open(io.BytesIO(exact(golden, size))) as png:
+                        if png.format != "PNG" or png.size != (256, 240):
+                            raise ValueError(f"Invalid source image at poll {next_poll}")
+                        orig = png.convert("RGB")
+                    indices = Image.frombytes("P", (256, 240), exact(port, 256 * 240))
+                    if indices.getextrema()[1] >= len(MESEN_2C02):
+                        raise ValueError(f"Invalid palette index at poll {next_poll}")
+                    indices.putpalette(palette)
+                    rendered = indices.convert("RGB")
+                    a, b = orig.tobytes(), rendered.tobytes()
+                    original_hash.update(a)
+                    native_hash.update(b)
+                    if a != b:
+                        red, green, blue = ImageChops.difference(orig, rendered).split()
+                        changed = 256 * 240 - ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram()[0]
+                        failed += 1
+                        wrong_pixels += changed
+                        if len(differences) < max_report:
+                            differences.append({"poll": next_poll, "pixels": changed})
+                    next_poll += 1
+                if golden.read(1):
+                    raise ValueError(f"Extra data after the last PNG in {source}")
+                wrong_frames += failed
+                parts.append({"first": low + offset, "last": high + offset, "different": failed})
+        if next_poll != last + 1 or port.read(1):
+            raise ValueError("Incomplete coverage or extra native frame data")
+    return {"range": [start, last], "frames": last - start + 1, "differentFrames": wrong_frames,
+            "differentPixels": wrong_pixels, "examples": differences, "parts": parts,
+            "sourceRgbSha256": original_hash.hexdigest(), "nativeRgbSha256": native_hash.hexdigest()}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("golden", type=Path, nargs="?")
@@ -184,15 +259,28 @@ def main():
     ap.add_argument("--max-report", type=int, default=20)
     ap.add_argument("--route", type=Path, nargs=3, metavar=("ORIGINAL", "EDITOR_JSON", "PLAYER_JSON"))
     ap.add_argument("--render-indices", type=Path, help="Render a 256x240 native .indices capture")
-    ap.add_argument("--output", type=Path, help="New PNG path for --render-indices")
+    ap.add_argument("--frame-streams", type=Path, metavar="NATIVE_GZ", help="Compare every recorded framebuffer")
+    ap.add_argument("--source-stream", nargs=2, action="append", metavar=("POLL_OFFSET", "PNG_STREAM"))
+    ap.add_argument("--start", type=int, help="First absolute poll to compare in the native stream")
+    ap.add_argument("--output", type=Path, help="New PNG for --render-indices or JSON for --frame-streams")
     args = ap.parse_args()
+    if args.frame_streams:
+        if not args.source_stream:
+            ap.error("--frame-streams requires at least one --source-stream")
+        parts = [(int(offset), path) for offset, path in args.source_stream]
+        result = compare_frame_streams(args.frame_streams, parts, args.start, args.max_report)
+        report = json.dumps(result, indent=2)
+        if args.output:
+            with args.output.open("x", encoding="utf-8") as out:
+                out.write(report + "\n")
+        print(report)
+        return int(result["differentFrames"] != 0)
     if args.render_indices:
         if not args.output:
             ap.error("--render-indices requires --output")
         write_frame_png(args.render_indices, args.output)
         return 0
     if args.route:
-        import json
         result = compare_route(*args.route)
         print(json.dumps(result, indent=2))
         return 0 if result["pixelEquivalence"] else 1
@@ -218,7 +306,6 @@ def main():
             x, y = i % w1, i // w1
             first.append({"x": x, "y": y, "golden_idx": idx1[i], "unity_idx": idx2[i]})
         result["first_differences"] = first
-    import json
     print(json.dumps(result, indent=1))
     return 0 if not diffs and not unm1 and not unm2 else 1
 

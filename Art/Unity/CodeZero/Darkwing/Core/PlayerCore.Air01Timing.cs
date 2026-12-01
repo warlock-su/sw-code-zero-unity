@@ -15,24 +15,11 @@ namespace Darkwing.Core
             {
                 if (State != 0) throw new NotSupportedException("CB8B state outside00 slice");
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
-                if ((held & 12) != 0 || (pressed & 0x40) != 0) throw new NotSupportedException("CBB7 simultaneous jump/shot/up/down");
-                if (Objects.Slots[0].AnimNumber is 0x0E or 0x0F) throw new NotSupportedException("CDD5 ground shot-air pose");
-                int vertical = ExpandedGroundVertical(out int nextY, out int floor);
-                int airDispatch = 3 + ScrollBranch(0xCD10, 0xCD3E, true);
-                airDispatch += 4 + ScrollBranch(0xCD41, 0xCD57, true) + 4 + 2 + 3 + 2 + 2 + 2 + 6;
-                airDispatch += 4 + 3 + 3 + 4 + ScrollBranch(0xCD6D, 0xCD82, false);
-                airDispatch += 3 + 2 + ScrollBranch(0xCD73, 0xCD92, floor < 2);
-                if (floor >= 2) airDispatch += 4 + 2 + 3 + 4 + 3;
-                airDispatch += 3 + ScrollBranch(0xCD94, 0xCDD5, true);
-                airDispatch += 4 + 2 + ScrollBranch(0xCDDA, 0xCDE3, false) + 2 + ScrollBranch(0xCDDE, 0xCDE3, false) + 3;
-                airDispatch += 4 + 3 + ScrollBranch(0xCDF8, 0xCE06, true) + ScrollBranch(0xCE06, 0xCE22, false);
-                airDispatch += 3 + ScrollBranch(0xCE0A, 0xCE21, true) + 6;
-                int dispatch = 4 + ScrollBranch(0xCAFF, 0xCB41, true);
-                dispatch += 2 + 2 + 5 + 2 + 5 + 3 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
-                dispatch += 6 + vertical + airDispatch;
-                dispatch += 3 + ScrollBranch(0xCB90, 0xCB93, true) + 3 + 2 + ScrollBranch(0xCB97, 0xCBB7, true);
+                if ((held & 12) != 0) throw new NotSupportedException("CBB7 directional jump");
+                int dispatch = GroundEntryCycles(held, audioQueueAccepts, out int nextY, out bool shotExpired, out bool hurt);
+                if (hurt) { cycles = dispatch; return true; }
                 dispatch += 3 + 2 + ScrollBranch(0xCBBB, 0xCBCE, false) + 2 + 4 + 2 + 4 + 2 + 3 + 3;
-                cycles = dispatch + Air01Service(X, nextY, (byte)(YFrac - YVelFrac), 0x04E5, held, pressed, audioQueueAccepts);
+                cycles = dispatch + Air01Service(X, nextY, (byte)(YFrac - YVelFrac), 0x04E5, held, pressed, audioQueueAccepts, shotExpired ? 0 : AirSubState);
                 return true;
             }
             catch (NotSupportedException exception)
@@ -53,7 +40,7 @@ namespace Darkwing.Core
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
                 int dispatch = 4 + ScrollBranch(0xCAFF, 0xCB41, true);
                 dispatch += 2 + 2 + 5 + 2 + 5 + 3 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
-                cycles = dispatch + Air01Service(X, Y, YFrac, (byte)YVelInt << 8 | YVelFrac, held, pressed, audioQueueAccepts);
+                cycles = dispatch + Air01Service(X, Y, YFrac, (byte)YVelInt << 8 | YVelFrac, held, pressed, audioQueueAccepts, AirSubState);
                 return true;
             }
             catch (NotSupportedException exception)
@@ -63,10 +50,22 @@ namespace Darkwing.Core
             }
         }
 
-        private int Air01Service(int coordinateX, int coordinateY, int fractionY, int velocity, byte held, byte pressed, bool? audioQueueAccepts)
+        private static int AirShotPoseCycles(int animation, int frame, int timer, out bool expired)
         {
-            if ((held & 8) != 0 || AirSubState == 1) throw new NotSupportedException("CD1F up/reach pose");
-            int state = 1, substate = AirSubState;
+            expired = false;
+            int cycles = 4 + 2 + ScrollBranch(0xCDDA, 0xCDE3, animation == 0x0E);
+            if (animation != 0x0E) cycles += 2 + ScrollBranch(0xCDDE, 0xCDE3, animation == 0x0F);
+            if (animation is not (0x0E or 0x0F)) return cycles + 3;
+            cycles += 4 + 2 + ScrollBranch(0xCDE8, 0xCDF5, frame != 1);
+            if (frame != 1) return cycles;
+            expired = timer == 4;
+            return cycles + 4 + 2 + ScrollBranch(0xCDEF, 0xCDF5, !expired) + (expired ? 2 + 3 : 0);
+        }
+
+        private int Air01Service(int coordinateX, int coordinateY, int fractionY, int velocity, byte held, byte pressed, bool? audioQueueAccepts, int substate)
+        {
+            if ((held & 8) != 0 || substate == 1) throw new NotSupportedException("CD1F up/reach pose");
+            int state = 1;
             var player = Objects.Slots[0];
             int animation = player.AnimNumber, frame = player.AnimFrame, timer = player.AnimTimer;
             if (animation == 0x0D) throw new NotSupportedException("CD2A reach animation");
@@ -86,8 +85,9 @@ namespace Darkwing.Core
                 if (allowed)
                 {
                     substate = 2;
-                    for (int index = WeaponSlotPref[0]; index >= 2; index--)
-                        if (!Objects.Slots[index].Active) { newSlot = index; break; }
+                    if (TryGetFireSpawn(out FireSpawn shot))
+                        for (int index = shot.SlotPref; index >= 2; index--)
+                            if (!Objects.Slots[index].Active) { newSlot = index; break; }
                     cycles += 2 + 3 + 6 + ExpandedNormalShot(audioQueueAccepts, (byte)animation);
                 }
             }
@@ -107,16 +107,19 @@ namespace Darkwing.Core
                 }
             }
             cycles += 4 + 2 + 3 + 2 + 2 + 2 + 6;
+            bool? contactQueue = newSlot >= 0 && audioQueueAccepts == true
+                ? TimingNextAudioSlotEmpty?.Invoke() : audioQueueAccepts;
             TimingParts[1] = Air01Vertical(coordinateX, ref coordinateY, fractionY, ref velocity, ref state, newSlot,
-                audioQueueAccepts, out int maximum, out bool landed, out bool verticalSound);
+                contactQueue, out int maximum, out bool landed, out _);
             cycles += TimingParts[1];
-            if (newSlot >= 0 && verticalSound) throw new NotSupportedException("F850 multiple enqueue owner progression");
             cycles += 4 + 3 + 3 + 4 + ScrollBranch(0xCD6D, 0xCD82, (velocity & 0x8000) == 0);
             bool selectAnimation;
             int normalAnimation, shotAnimation;
-            if ((velocity & 0x8000) != 0)
+            bool descending = (velocity & 0x8000) != 0;
+            if (descending) cycles += 3 + 2 + ScrollBranch(0xCD73, 0xCD92, maximum < 2);
+            else cycles += 3 + 2 + ScrollBranch(0xCD86, 0xCD75, maximum == 2);
+            if (descending || maximum == 2)
             {
-                cycles += 3 + 2 + ScrollBranch(0xCD73, 0xCD92, maximum < 2);
                 if (maximum >= 2) cycles += 4 + 2 + 3 + 4 + 3;
                 cycles += 3 + ScrollBranch(0xCD94, 0xCDD5, state == 0);
                 selectAnimation = state != 0;
@@ -126,8 +129,6 @@ namespace Darkwing.Core
             }
             else
             {
-                cycles += 3 + 2 + ScrollBranch(0xCD86, 0xCD75, maximum == 2);
-                if (maximum == 2) throw new NotSupportedException("CD86 class2 air animation");
                 cycles += 2 + 3 + 2 + 3 + ScrollBranch(0xCD90, 0xCD9E, true);
                 selectAnimation = true;
                 normalAnimation = 0x11;
@@ -158,18 +159,7 @@ namespace Darkwing.Core
                     frame = timer = 0;
                 }
             }
-            cycles += 4 + 2 + ScrollBranch(0xCDDA, 0xCDE3, animation == 0x0E);
-            if (animation != 0x0E) cycles += 2 + ScrollBranch(0xCDDE, 0xCDE3, animation == 0x0F);
-            if (animation is 0x0E or 0x0F)
-            {
-                cycles += 4 + 2 + ScrollBranch(0xCDE8, 0xCDF5, frame != 1);
-                if (frame == 1)
-                {
-                    cycles += 4 + 2 + ScrollBranch(0xCDEF, 0xCDF5, timer != 4);
-                    if (timer == 4) cycles += 2 + 3;
-                }
-            }
-            else cycles += 3;
+            cycles += AirShotPoseCycles(animation, frame, timer, out _);
             cycles += 4 + 3 + ScrollBranch(0xCDF8, 0xCE06, true) + ScrollBranch(0xCE06, 0xCE22, !landed);
             if (landed)
             {
@@ -179,9 +169,8 @@ namespace Darkwing.Core
                     cycles += 3 + 2 + ScrollBranch(0xCE10, 0xCE21, maximum == 2);
                     if (maximum != 2)
                     {
-                        if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
-                        if (newSlot >= 0) throw new NotSupportedException("F850 multiple enqueue owner progression");
-                        cycles += 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value) + 2 + 3 + 3 + 3 + 3;
+                        if (!contactQueue.HasValue) throw new NotSupportedException("F850 landing sound ring unavailable");
+                        cycles += 2 + 6 + ExpandedQueueCycles(contactQueue.Value) + 2 + 3 + 3 + 3 + 3;
                     }
                 }
                 return cycles + 6;
@@ -248,7 +237,12 @@ namespace Darkwing.Core
             else
             {
                 cycles += 2 + 2;
-                if (maximum == 2) return cycles + 3 + 6;
+                if (maximum == 2)
+                {
+                    // $F3B9 CMP #2 leaves carry set on the BEQ/RTS path through $F3A2.
+                    landed = true;
+                    return cycles + 3 + 6;
+                }
                 cycles += 2 + 2 + 3 + 3;
             }
             landed = true;
@@ -264,21 +258,17 @@ namespace Darkwing.Core
             if (right)
             {
                 cycles += 3 + 2 + ScrollBranch(0xCCC8, 0xCCD5, CheckpointId != 0x0E);
-                if (CheckpointId == 0x0E) throw new NotSupportedException("CCCA checkpoint0E facing veto");
+                if (CheckpointId == 0x0E && ArenaFacingVeto(ref cycles)) return cycles+6;
             }
             int first = right ? 0 : 3;
-            int fraction = right ? XFrac + 0x80 : XFrac - 0x80;
-            int nextX = (ushort)(right ? coordinateX + 1 + (fraction > 255 ? 1 : 0) : coordinateX - 1 - (fraction < 0 ? 1 : 0));
-            ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, 3);
-            if (maximum != 0) throw new NotSupportedException("CCEA nonempty air horizontal side");
-            cycles += 2 + 2 + 6 + ExpandedHorizontalSimple(coordinateX, coordinateY, right, 0x80, 1, first);
-            coordinateX = nextX;
+            cycles += 2 + 2 + 6 + ExpandedHorizontalSimple(coordinateX, coordinateY, right, 0x80, 1, first,
+                out coordinateX);
             if (right) cycles += 3;
             return cycles + 3 + 2 + ScrollBranch(0xCCEE, 0xCD0D, true) + 6;
         }
 
         private int Air01Vertical(int coordinateX, ref int coordinateY, int fractionY, ref int velocity, ref int state, int newSlot,
-            bool? audioQueueAccepts, out int maximum, out bool landed, out bool sound)
+            bool? audioQueueAccepts, out int maximum, out bool landed, out bool sound, ObjectSystem.Slot afterimage = null)
         {
             landed = sound = false;
             bool falling = (velocity & 0x8000) != 0;
@@ -307,11 +297,38 @@ namespace Darkwing.Core
                 if ((velocity >> 8) < 0xF9) { velocity = 0xF800; gravity += 2 + 5 + 2 + 5; }
             }
             gravity += 6;
-            int pair = ExpandedVerticalPair(coordinateX, coordinateY, out bool standing, out int push, out int scratch);
+            int pair = ExpandedVerticalPair(coordinateX, coordinateY, out bool standing, out int push, out int scratch,
+                out byte hitAnimation, afterimage);
             if (standing)
             {
-                if (!falling) throw new NotSupportedException("F3D7 rising actor push");
                 if (newSlot >= 0) throw new NotSupportedException("F850 multiple enqueue owner progression");
+                if (!falling)
+                {
+                    int rise = 3 + 3 + 4 + 3 + 4 + 3 + 4 + 2 + 3 + 3 + 2 + 3 + 3 + 6 + integrate;
+                    rise += 2 + ScrollBranch(0xF3D0, 0xF42A, false) + 6 + pair + ScrollBranch(0xF3D5, 0xF42A, false);
+                    int tests = hitAnimation switch { 0x30 => 1, 0x32 => 2, 0x3A => 3, _ => 4 };
+                    rise += 4 + tests * 4;
+                    if (hitAnimation is 0x30 or 0x32 or 0x3A or 0x3C) rise++;
+                    else
+                    {
+                        rise += 4 + 2 + (hitAnimation == 0x33 ? 2 : 3);
+                        if (hitAnimation == 0x33)
+                        {
+                            rise += 3 + 2 + (WorldId == 3 ? 2 : 3);
+                            if (WorldId == 3) rise += 6 + (4 + 2 + 4 + 3 + 4 + 4 + 4 + 3 + 6) + 2 + 2;
+                        }
+                        rise += 2 + 3;
+                        state = 0x0E;
+                    }
+                    rise += 2 + 3 + (push <= 4 ? 3 : 2 + 3) + 4 + 2 + 3 + 5 + 2;
+                    int yLow = (byte)(coordinateY + Math.Min(push, 4));
+                    bool wrap = yLow >= 0xF0;
+                    rise += wrap ? 2 + 2 + 5 + 4 + 2 + 5 : 3;
+                    coordinateY = ((row + (wrap ? 1 : 0)) & 255) << 8 | (byte)(yLow + (wrap ? 16 : 0));
+                    velocity = 0xFFAB;
+                    return rise + PlayerActorPushProbeCycles(coordinateX, ref coordinateY, scratch, out maximum)
+                        + 3 + 6 + 20 + 2 + 6;
+                }
                 int previousY = scratch;
                 int head = 3 + 3 + 4 + 3 + 4 + 3 + 4 + ScrollBranch(0xF2E8, 0xF2ED, true);
                 head += 6 + integrate + 2 + ScrollBranch(0xF2F2, 0xF31F, false) + 6 + pair + ScrollBranch(0xF2F7, 0xF31F, false);
@@ -324,7 +341,7 @@ namespace Darkwing.Core
             {
                 pair += (Flags & 0x80) != 0 ? 12 : 6;
             }
-            int probe = ExpandedProbeSet(coordinateX, coordinateY, falling ? 6 : 9, out maximum, out int lastY, 3);
+            int probe = ExpandedProbeSet(coordinateX, coordinateY, falling ? 6 : 9, out maximum, out int lastY, 5);
             ExpandedPoint(coordinateX, coordinateY, falling ? 7 : 10, out _, out int middle, out _);
             int cycles = 3 + 3 + 4 + 3 + 4 + 3 + 4 + ScrollBranch(0xF2E8, 0xF2ED, falling);
             if (falling)
@@ -372,20 +389,41 @@ namespace Darkwing.Core
             cycles += 6 + gravity + 6 + probe + 3 + 2 + ScrollBranch(0xF434, 0xF474, maximum < 1);
             if (maximum == 0) return cycles + 2 + 6;
             cycles += 2 + ScrollBranch(0xF438, 0xF46E, false) + 2 + ScrollBranch(0xF43C, 0xF45B, maximum == 1);
-            if (maximum != 1) throw new NotSupportedException("F43E non-class1 rising air contact");
-            cycles += 3 + 2 + ScrollBranch(0xF45F, 0xF471, state == 4);
-            if (state == 4) throw new NotSupportedException("F45F already caught state");
-            cycles += 3 + ScrollBranch(0xF463, 0xF474, middle == 0);
-            if (middle == 0) return cycles + 2 + 6;
-            if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
-            cycles += 2 + 3 + 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value);
+            if (maximum == 2)
+            {
+                cycles += 2 + ScrollBranch(0xF440, 0xF476, false) + 2 + ScrollBranch(0xF444, 0xF46E, false)
+                    + 3 + 2 + ScrollBranch(0xF44A, 0xF471, state == 0x0D);
+                if (state != 0x0D)
+                {
+                    cycles += 3 + ScrollBranch(0xF44E, 0xF474, middle == 0);
+                    if (middle == 0) return cycles + 2 + 6;
+                    if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F452 sound ring unavailable");
+                    cycles += 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value) + 2 + 3 + 3;
+                    state = 0x0D;
+                    sound = true;
+                }
+                velocity = 0xFFAB;
+                return cycles + 6 + 2 + 5 + 2 + 5 + 6 + 2 + 6;
+            }
+            if (maximum == 1)
+            {
+                cycles += 3 + 2 + ScrollBranch(0xF45F, 0xF471, state == 4);
+                if (state == 4) throw new NotSupportedException("F45F already caught state");
+                cycles += 3 + ScrollBranch(0xF463, 0xF474, middle == 0);
+                if (middle == 0) return cycles + 2 + 6;
+                if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
+                cycles += 2 + 3 + 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value);
+                state = 4;
+                sound = true;
+            }
+            else if (maximum == 3 || maximum == 5)
+                cycles += 2 + ScrollBranch(0xF440, 0xF476, false) + 2 + ScrollBranch(0xF444, 0xF46E, true);
+            else throw new NotSupportedException("F43E rising air contact class " + maximum);
             int snappedLow = low + 16 - (lastY & 15);
             int headSnap = 3 + 2 + 2 + 2 + 4 + 5 + 2 + ScrollBranch(0xEDC2, 0xEDD1, snappedLow < 240);
             if (snappedLow >= 240) { snappedLow = (byte)(snappedLow + 16); row = (byte)(row + 1); headSnap += 2 + 5 + 4 + 2 + 5; }
             coordinateY = row << 8 | (byte)snappedLow;
-            state = 4;
             velocity = 0xFFAB;
-            sound = true;
             return cycles + 6 + headSnap + 6 + 6 + 2 + 5 + 2 + 5 + 6 + 2 + 6;
         }
     }

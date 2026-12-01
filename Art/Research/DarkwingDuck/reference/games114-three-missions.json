@@ -1,0 +1,92 @@
+{
+  "checkedOn": "2026-11-29",
+  "issue": "GAMES-114",
+  "humanPlaytestIssue": "GAMES-116",
+  "scope": "Unmodified recorded input from power-on through three bosses, three map marks and entry into the fourth mission.",
+  "source": {
+    "baseCommit": "476336e",
+    "state": "Working tree including existing mission-two changes",
+    "editor": "6000.6.10f1 (40e81493c67d)",
+    "scene": "Packages/su.learn.codezero/Scenes/DarkwingMain.unity",
+    "session": "Art/Playthroughs/20261031T021326Z",
+    "polls": 77688,
+    "inputSha256": "ee97b1e9a30d3746b85d1cb573edb913ec6fe0e81f21e9a4148d82d6c08c73f6",
+    "usaRomSha256": "1271dce8678ffc261e2c05cc785ae53e29ac1f9ecf6265a4265bed825abb0a00",
+    "boundary": "1-based pre-input captures at the same poll for Mesen, Core and Player"
+  },
+  "route": {
+    "bosses": [
+      {"name": "Quackerjack", "defeat": 16024, "nextWorldSelection": 16875},
+      {"name": "Wolfduck", "defeat": 40565, "nextWorldSelection": 41492},
+      {"name": "Liquidator", "defeat": 73062, "nextWorldSelection": 74402}
+    ],
+    "allThreeMarks": 73825,
+    "finalPlayer": {"poll": 77688, "phase": "Mission", "worldIndex": 3, "completed": 3, "mask": 7},
+    "originalVsNativeWorldCountMask": {"firstPoll": 8, "lastPoll": 77688, "differentPolls": 0},
+    "originalVsNativeHeroXYAndState": {"firstCheckedPoll": 8, "firstDifferentPoll": 71170},
+    "originalVsNativeHeartTiles": {"firstCheckedPoll": 8, "firstDifferentPoll": 53883},
+    "originalVsNativeBossDamage": {"firstCheckedPoll": 8, "firstDifferentPoll": 65906, "differentPolls": 51},
+    "originalReproducibility": {
+      "independentPowerOnRuns": 2,
+      "pollsPerRun": 77688,
+      "byteIdenticalPolls": {"first": 8, "last": 77688, "count": 77681},
+      "lastDifferentPowerOnPoll": {"ram": 4, "nametable": 5, "oam": 6, "palette": 7},
+      "identicalPngPolls": [16024, 40565, 51131, 51159, 73062, 74402, 77688],
+      "report": "Art/Temp/GAMES-114/mesen/replay.json"
+    },
+    "buffers": {
+      "nativeBytesPerPoll": 4384,
+      "nativeSha256": "7df68d42be32c797b0c396901823a534672debe9f19e2596e3806048d2229c65",
+      "mesenRun1Sha256": "4091cd2ee84c13dfc779c0a99ec0850f8403e6bdc5a64ece25dd6fbcea17598c",
+      "mesenRun2Sha256": "cc5679d93f95f4454aa5954aacd600d0980b19ad9a909626b3b2686eac0d5b99",
+      "usaCBytesPerPoll": 2048,
+      "usaCSha256": "6983dbb75cda7239f4d57aac54d4c281b45c35bf81816698e3ebbd7dcf702ebb"
+    }
+  },
+  "build": {
+    "id": "build_056bb1350c21",
+    "target": "Development StandaloneWindows64",
+    "executable": "Art/Build/GAMES-114-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryManifestSha256": "c1d79244d84a0e05bf0f97e85891f2786877be766383b1626de2f7faff09f23b",
+    "gameAssemblySha256": "74cb88c532c0963dbceb120d009be1b9eedb5022f17ed3c6df1a36477714db93",
+    "errors": 0,
+    "warnings": 11,
+    "standaloneVsEditorCore": {"polls": 77688, "snapshots": 27, "exactRgbImages": 14, "mismatches": 0},
+    "standaloneVsDotNetCore": {"snapshots": 27, "exactIndexBuffers": 14, "mismatchesInCheckedFields": 0},
+    "visibleWindowSmoke": {
+      "polls": 7000,
+      "usedRecordedPrefix": true,
+      "reachedMission": true,
+      "clientPixels": [768, 720],
+      "sampledColors": [38, 37],
+      "differentCaptures": true,
+      "exceptionCount": 0,
+      "exitCode": 0,
+      "report": "Art/Temp/GAMES-114/visible-mission/player_smoke.json"
+    }
+  },
+  "regressions": {
+    "baseline": "Art/Temp/ZERO-92/regress-carrier-active-*",
+    "inputLengths": [24261, 29360, 38886, 73407],
+    "totalPolls": 165914,
+    "unchangedOnAllFour": ["world completion outcome", "boss clear polls", "hero X/Y and state", "four heart tiles", "four RNG bytes"],
+    "presentation": "Post-platform player sprite coordinates differ on all four recordings.",
+    "mission1ContractGroupsPassed": 18,
+    "suite": {"cases": 24, "resultPassed": 19, "strictPassed": 8, "errors": 0, "overall": "FAIL"},
+    "focusedChecksPassed": {"sectionclock": 4, "sectionaudio": 4, "dialogaudio": 4, "eightdir": 6, "wolfthrow": 3, "carrier46": 9, "shooter": 6}
+  },
+  "originalRgbExactPixelsOf61440": {"16024": 61440, "40565": 57039, "51159": 61440, "73062": 61245, "74402": 61440, "77688": 27256},
+  "evidenceDirectory": "Art/Temp/GAMES-114",
+  "preservation": {
+    "incrementalIndex": "D:/Art/SW Code Zero Unity - Git Backups/_incremental-20261129-GAMES-114/index.json",
+    "baseSnapshot": "20261125-ZERO-66-kimi-ccea-preserved",
+    "restoration": "Each index entry gives the verified SHA256 and the copy's path relative to the backup root.",
+    "existingUserStandTarget": "Art/Build/ClockCrouch/DarkwingDuck.exe",
+    "newHumanPlaytestTarget": "Art/Build/GAMES-114-Unity6000.6.10f1/DarkwingDuck.exe"
+  },
+  "verifyFromProjectRoot": [
+    "python Art/Tools/DarkwingResearch/recomp/zero72_recomp_probe.py summary Art/Temp/GAMES-114/boss-arena/buffers.bin --stride 4384 --frames 77688",
+    "python Art/Tools/DarkwingResearch/stand/stand.py scene --session Art/Playthroughs/20261031T021326Z --core Art/Temp/GAMES-114/editor-core-final --route Art/Temp/GAMES-114/player/route.json"
+  ],
+  "limits": "This is recorded-route evidence. Human keyboard play, complete branch and weapon coverage, full graphics and audio parity remain open. The fourth-level endpoint also differs in player state."
+}

@@ -9,7 +9,7 @@ namespace Darkwing.Core
         public int LastPaletteScriptCycles { get; private set; } = -1;
         public string PaletteTimingUnsupported { get; private set; }
 
-        private void BeginZoneServiceTiming()
+        private void BeginZoneServiceTiming(byte cell)
         {
             LastZoneServiceCycles = -1;
             ZoneTimingUnsupported = null;
@@ -18,15 +18,14 @@ namespace Darkwing.Core
                 ZoneTimingUnsupported = "EDF1 world data unavailable";
                 return;
             }
-            if (_worldId > 1 || TileMap.World.Id != _worldId)
+            if ((_worldId > 3 && _worldId != 5 && _worldId != 6) || TileMap.World.Id != _worldId)
             {
-                ZoneTimingUnsupported = "EDF1 world outside missions 1-2";
+                ZoneTimingUnsupported = "EDF1 zone timing unavailable for this world";
                 return;
             }
-            byte cell = Player.CellGridByte;
             // JSR $EDF1, LDA $31 / CMP / BCS / AND / TAY, the $EE07/$EE0E vector and JMP ($0000).
             int cycles = 6 + 3 + 2 + 2 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
-            // Both handlers start LDY $22 / LDA ($32),Y / CMP #imm.
+            // The mission handlers start LDY $22 / LDA ($32),Y / CMP #imm.
             cycles += 3 + 5 + (((TileMap.World.GridAddress & 255) + Player.CellIndex > 255) ? 1 : 0) + 2;
             if (_worldId == 0)
             {
@@ -35,7 +34,106 @@ namespace Darkwing.Core
                 else ZoneTimingUnsupported = "EE21 palette-writing zone";
                 return;
             }
-            LastZoneServiceCycles = ZoneEE2DCycles(cycles, cell, (byte)(Player.ScrollX & 0xFF));
+            if (_worldId == 3)
+            {
+                LastZoneServiceCycles = ZoneEEB8Cycles(cycles, cell, Player.ScrollY);
+                return;
+            }
+            if (_worldId == 5)
+            {
+                LastZoneServiceCycles = ZoneEF5CCycles(cycles, cell, Player.ScrollY, (byte)Player.ScrollX);
+                return;
+            }
+            if (_worldId == 6)
+            {
+                LastZoneServiceCycles = ZoneEF76Cycles(cycles, cell, Player.ScrollY, (byte)Player.ScrollX);
+                return;
+            }
+            LastZoneServiceCycles = _worldId == 1
+                ? ZoneEE2DCycles(cycles, cell, (byte)Player.ScrollX)
+                : ZoneEE71Cycles(cycles, cell, (byte)Player.ScrollX, Player.ScrollY);
+        }
+
+        private static int ZoneEF76Cycles(int cycles, byte cell, byte scrollY, byte scrollX)
+        {
+            const int upload = 3 + 2 + 3 + 6; // JMP $EE5C, flag palette and RTS
+            if (cell == 5)
+            {
+                cycles += 3 + 3 + 2; // $EFA4 reads the scroll row
+                if (scrollY < 0x5A) return cycles + 2 + 6;
+                return cycles + 3 + 2 + 6 + SpritePaletteCycles(7, 6) + 2 + 3 + upload;
+            }
+            cycles += 2 + 2;
+            if (cell == 4)
+            {
+                cycles += 3 + 3 + 2;
+                bool left = scrollX < 0xA0;
+                return cycles + (left ? 3+2+3 : 2+2) + 6 + BgPaletteCycles(left ? 9 : 0x17) + upload;
+            }
+            cycles += 2 + 2;
+            if (cell < 0x0B) return cycles + 2 + 6;
+            cycles += 3 + 2;
+            if (cell == 0x98) return cycles + 3 + 6;
+            return cycles + 2 + 2+3 + 2+6+SpritePaletteCycles(9,6) + 2+3+3 + upload;
+        }
+
+        private static int ZoneEF5CCycles(int cycles, byte cell, byte scrollY, byte scrollX)
+        {
+            const int flagPalette = 3 + 2 + 3 + 6; // JMP $EE5C, LDA #$FF, STA $18, RTS
+            if (cell == 0xA4)
+            {
+                cycles += 2 + 3 + 2; // $EF62 BNE untaken, LDA $FA, CMP #$58
+                if (scrollY >= 0x58)
+                    return cycles + 2 + 2 + 3 + 2 + 6 + SpritePaletteCycles(8, 5) + flagPalette;
+                cycles += 3;
+                // At $EF3F the compared byte is scrollY, which is below $58 here.
+                return cycles + 2 + 3 + 6;
+            }
+            cycles += 3 + 2; // $EF62 branches to CMP #$8A
+            if (cell != 0x8A) return cycles + 3 + 6;
+            cycles += 2 + 3 + 2;
+            if (scrollX != 0x9C) return cycles + 3 + 6;
+            return cycles + 2 + 3 * (2 + 4) + flagPalette;
+        }
+
+        private static int ZoneEEB8Cycles(int cycles, byte cell, byte scrollY)
+        {
+            const int Flag = 3 + 2 + 3 + 6; // JMP $EE5C, LDA, STA, RTS
+            if (cell < 0x69) return cycles + 2 + 2 + 6 + BgPaletteCycles(5) + Flag;
+            cycles += 3 + 2; // $EEC8 CMP #$6B
+            if (cell < 0x6B) return cycles + 2 + 2 + 6 + BgPaletteCycles(6) + Flag;
+            cycles += 3 + 3 + 2; // $EED4 LDA $FA / CMP #$58
+            if (scrollY < 0x58) return cycles + 3 + 6;
+            return cycles + 2 + 2 + 3 + 2 + 6 + SpritePaletteCycles(2, 3) + 2 + 3 + Flag;
+        }
+
+        private static int ZoneEE71Cycles(int cycles, byte cell, byte x, byte y)
+        {
+            // $EE6B, including the jump to $EE5C (flag the upload and return).
+            int spriteTail = 6 + SpritePaletteCycles(cell == 0x47 ? 3 : 5, 2) + 3 + 2 + 3 + 6;
+            if (cell == 0x43)
+            {
+                cycles += 3 + 3 + 2; // $EEB1
+                if (y < 0x58) return cycles + 2 + 6;
+                cycles += 3;
+            }
+            else
+            {
+                cycles += 2 + 2;
+                if (cell == 0x47)
+                {
+                    cycles += 2 + 3;
+                    if (x != 0) return cycles + 3 + 6;
+                    return cycles + 2 + 2 + 3 + 2 + 3 + 2 + 6 + BgPaletteCycles(0x11)
+                        + 2 + 3 + 2 + 3 + spriteTail;
+                }
+                cycles += 3 + 2; // $EE96
+                if (cell != 0x4B) return cycles + 3 + 6;
+                cycles += 2 + 3 + 2;
+                if (y < 0x58) return cycles + 3 + 6;
+                cycles += 2 + 2 + 3; // $EEA0 checkpoint
+            }
+            return cycles + 2 + 3 + 2 + 6 + BgPaletteCycles(4) + 2 + 3 + spriteTail;
         }
 
         /// <summary>$EE2D (mission 2) from its $EE31 compare on. Every exit except cell $34 reloads a
@@ -116,7 +214,8 @@ namespace Darkwing.Core
             if (script < 0x80) return cycles + 4 + 6;
             if (Sections == null) throw new NotSupportedException("EFBE palette data unavailable");
             int basis = script & 0x7F;
-            if (basis != 0) throw new NotSupportedException("EFC2 palette script outside base-0 slice");
+            if (basis != 0 && basis != 8 && basis != 0x11)
+                throw new NotSupportedException("EFC2 unsupported palette script");
             byte oldIndex = Player.PalIndex3F;
             if (oldIndex > Sections.PaletteScriptSteps(basis))
                 throw new NotSupportedException("EFD8 palette index outside verified script");

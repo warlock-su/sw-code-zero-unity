@@ -38,10 +38,10 @@ namespace Darkwing.Core
             RngE7 = (byte)((d >> 1) | ((c & 1) << 7));
         }
 
-        // E5 += E4 + C ($8D2A, $8D3F, $9648, $A153, $ADCA, $B405)
+        // E5 += E4 + C ($8D2A, $8D3F, $A153, $ADCA, $B405)
         private static byte RngE5PlusE4(bool carry) { int v = RngE5 + RngE4 + (carry ? 1 : 0); RngE5 = (byte)v; return RngE5; }
         // E6 += E4 + C ($94FA)
-        private static byte RngE6PlusE4(bool carry) { int v = RngE6 + RngE4 + (carry ? 1 : 0); RngE6 = (byte)v; return RngE6; }
+        internal static byte RngE6PlusE4(bool carry) { int v = RngE6 + RngE4 + (carry ? 1 : 0); RngE6 = (byte)v; return RngE6; }
         // E6 += E7 + C ($8785 debris second-roll)
         private static byte RngE6PlusE7(bool carry) { int v = RngE6 + RngE7 + (carry ? 1 : 0); RngE6 = (byte)v; return RngE6; }
         // E6 += E5 + C ($8745/$875F debris)
@@ -54,7 +54,7 @@ namespace Darkwing.Core
 
         // ---- per-site wrappers (BossBehaviors consumes these) ----
         internal static int RngE5Mask7(bool carry = false) => RngE5PlusE4(carry) & 7; // $9959 ball
-        internal static int RngE5Mask15() => RngE5PlusE4(false);                    // $AF74/$AAEC-class
+        internal static int RngE5Mask15(bool carry = false) => RngE5PlusE4(carry);   // $AF74/$AAEC-class
         // $99EE wolf wait roll: the only entry is the equal CMP #$0D, so C is always 1 and
         // the roll is E6 = E7 + E6 + 1 with the index from the NEW E6 (E7 untouched).
         internal static int RngWolfWaitRoll() => RngE6PlusE7(true);
@@ -63,16 +63,15 @@ namespace Darkwing.Core
         internal static int RngLiquidatorTurnRoll() => RngE7PlusE6(true);
         // $A0ED: CPY #$47 in $8810 leaves C=1 through the state-0 geyser entry.
         internal static int RngGeyserPeakRoll() { RngE4 = (byte)(RngE5 + RngE4 + 1); return RngE4 & 7; }
-        internal static int RngE4PlusE6() { int v = RngE4 + RngE6; RngE4 = (byte)v; return RngE4; } // $AF0F-class
         internal static int RngBushroot(int hop)                                    // $A7AB E5 += E4 - $0490
         {
-            int v = (RngE5 + RngE4 - hop) & 0xFF;
-            RngE5 = (byte)v;
+            int sum = RngE5 + RngE4 + 1; // equal CMP at $A66C/$A670/$A674
+            RngE5 = (byte)(sum - hop - (sum > 255 ? 0 : 1));
             return RngE5;
         }
-        internal static int RngOrbVolley(ushort xPos)                               // $9447 E4 += E5 EOR X
+        internal static int RngOrbVolley(ushort xPos, bool carry = false)           // $9447 ADC $E5 / EOR $04F0
         {
-            int v = (RngE4 + RngE5) & 0xFF;
+            int v = (RngE4 + RngE5 + (carry ? 1 : 0)) & 0xFF;
             v ^= xPos & 0xFF;
             RngE4 = (byte)v;
             RngE6 = (byte)v;
@@ -115,7 +114,7 @@ namespace Darkwing.Core
         // Probe offset tables (fixed bank), 108 bytes each: $ECAD Y / $ED19 X.
         // One table index selects BOTH offsets, and $EB52 advances the index by 1 per
         // sample, so a set is a run of points, not a triple of X with one Y.
-        private static readonly byte[] ProbeX =
+        internal static readonly byte[] ProbeX =
         {
             0x0C,0x0C,0x0C, 0xF4,0xF4,0xF4, 0xF5,0x00,0x0B, 0xF5,0x00,0x0B,
             0x02,0x02,0x02, 0xFE,0xFE,0xFE, 0xFF,0x01,0x01, 0xFF,0x01,0x01,
@@ -127,7 +126,7 @@ namespace Darkwing.Core
             0xF0,0xF0,0xF1, 0x00,0x0F,0xF1, 0x00,0x0F,0x10, 0x10,0x10,0xF0,
             0xF0,0xF0,0xF9, 0x00,0x07,0xF9, 0x00,0x07,0xF9, 0x07,0xFD,0x03
         };
-        private static readonly byte[] ProbeY =
+        internal static readonly byte[] ProbeY =
         {
             0xF5,0x00,0x0B, 0xF5,0x00,0x0B, 0x0C,0x0C,0x0C, 0xF4,0xF4,0xF4,
             0xFF,0x01,0x01, 0xFF,0x01,0x01, 0x02,0x02,0x02, 0xFE,0xFE,0xFE,
@@ -146,8 +145,11 @@ namespace Darkwing.Core
             0x04,0x05,0x06,0x04, 0x08,0x07,0x06,0x04, 0x0C,0x0B,0x0A,0x04, 0x08,0x09,0x0A,0x04,
             0x04,0x03,0x02,0x04, 0x00,0x01,0x02,0x04, 0x0C,0x0D,0x0E,0x04, 0x00,0x0F,0x0E,0x04
         };
-        // Sector code → direction bits ($9F3C; sectors >= $10 wrap — see note at SectorToPlayer).
+        // $9F3C maps the 16 angles returned by $F93F to direction bits.
         private static readonly byte[] SectorDir = { 0x08,0x09,0x09,0x09,0x01,0x05,0x05,0x05,0x04,0x06,0x06,0x06,0x02,0x0A,0x0A,0x0A };
+        // $AA42/$AA52 give X speed in 8.8 format. $AA62/$AA72 give the same
+        // magnitudes rotated by four angles for Y. Both halves of each table repeat.
+        private static readonly ushort[] ChaserSpeed = { 0x0000, 0x0092, 0x010F, 0x0162, 0x0180, 0x0162, 0x010F, 0x0092 };
 
         // RNG result tables.
         private static readonly byte[] WalkerDelay = { 0x1E,0x3C,0x1E,0x78,0x78,0x1E,0x3C,0x1E };   // $8D37
@@ -311,10 +313,10 @@ namespace Darkwing.Core
             s.Behavior = 0; s.PlacementIndex = 0xFF;
         }
 
-        /// <summary>$FA4C find free object slot 15..4 (returns -1 = none/CS).</summary>
+        /// <summary>$FA4C checks slots 15..5. Reaching slot 4 signals a full object pool.</summary>
         internal static int FindFreeSlot(EnemyDispatcher ctx)
         {
-            for (int i = 15; i >= 4; i--)
+            for (int i = 15; i >= 5; i--)
                 if (!ctx.Objects.Slots[i].Active) return i;
             return -1;
         }
@@ -436,9 +438,6 @@ namespace Darkwing.Core
             s.YVelFrac = 0xAB; s.YVelInt = -1;
         }
 
-        /// <summary>$F5C9 unconditional up-positive integrate (Y -= vel).</summary>
-        internal static void MoveY(ObjectSystem.Slot s) => IntegrateYSub(s);
-
         // ---- Probes ($EB52) + snaps ($ED85/$ED9D/$EDB3/$EDD2) ----
 
         /// <summary>
@@ -455,11 +454,13 @@ namespace Darkwing.Core
             if (ctx.Tiles == null) return 0;
             byte result = 0;
             bool enemy = ctx.Objects != null && System.Array.IndexOf(ctx.Objects.Slots, s) >= 2;
+            var map = ctx.Tiles as LevelTileMap;
             for (int i = 0; i <= setY; i++)
             {
                 int idx = setX + i;
                 int px = (s.X + (sbyte)ProbeX[idx]) & 0xFFFF;   // $06/$03 (high = cell column)
                 int py = ProbePointY(s, (sbyte)ProbeY[idx]);
+                if (map != null) py = map.ProbeAddress.SelectPoint(px, py);
                 ctx.ProbePointX = px;
                 ctx.ProbePointY = py;
                 // $EC4D-$EC64: an enemy (X >= 2) cannot probe into another
@@ -467,8 +468,19 @@ namespace Darkwing.Core
                 // representation, including the borrow from low - $FA into row - $FB.
                 // Eagerly decoding the next room invented a floor for sewer $37.
                 int relativeY = (ushort)(py - ((ctx.Player.ScrollYRow << 8) | ctx.Player.ScrollY));
-                byte t = enemy && relativeY >= 0x100 ? (byte)0 : ctx.Tiles.TypeAt(px, py);
+                byte t = 0;
+                if (!enemy || relativeY < 0x100)
+                {
+                    if (map == null) t = ctx.Tiles.TypeAt(px, py);
+                    else
+                    {
+                        byte index = map.ProbeAddress.WindowIndex(px);
+                        t = (px & 0x8000) != 0 ? map.ReadWrappedProbe(index, map.ProbeAddress.Quadrant, out _)
+                            : map.ActorTypeAt(px, py, s.Behavior is 3 or 0x39);
+                    }
+                }
                 if (t > result) result = t;
+                if (enemy && result >= 2) break;                    // $EB9A-$EBA2 retain this point for the snap
             }
             if (result == 7) s.Flags |= 0x20;                   // $EBDB
             if (result == 6 || result == 7) result = 0;         // $EBE3
@@ -581,11 +593,20 @@ namespace Darkwing.Core
             return false;
         }
 
+        // $F2AF uses the actor's downward speed unchanged. $F2BD snaps on class 3 or higher.
+        private static byte DescendAndProbe(EnemyDispatcher ctx, ObjectSystem.Slot s, int probeSet, int lastPoint)
+        {
+            IntegrateYRideSlot(s);
+            byte hit = Probe(ctx, s, probeSet, lastPoint);
+            if (hit >= 3) SnapToFloor(ctx, s);
+            return hit;
+        }
+
         // ---- Direction/aim helpers ----
 
         /// <summary>$F928 |player.X - s.X| (16-bit, returned as the original's byte).</summary>
         internal static int DistX(EnemyDispatcher ctx, ObjectSystem.Slot s) =>
-            Math.Abs((short)(ctx.Player.X - s.X)) & 0xFF;
+            Math.Abs((int)(short)(ctx.Player.X - s.X)) & 0xFF;
 
         /// <summary>$F919 |player.Y - s.Y| (low byte).</summary>
         internal static int DistY(EnemyDispatcher ctx, ObjectSystem.Slot s) =>
@@ -594,13 +615,13 @@ namespace Darkwing.Core
         /// <summary>$F93F 24-sector code to the player (0-$1F; table SectorTable).</summary>
         internal static int SectorToPlayer(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            int dy = (short)(ctx.Player.Y - s.Y);
-            int y = 0;
-            int ady = dy;
-            if (dy < 0) { ady = -dy; y = 4; }        // player above
-            int dx = (short)(ctx.Player.X - s.X);
-            int adx = dx;
-            if (dx < 0) { adx = -dx; y += 2; }       // player left
+            // $F949/$F964 use the borrow of the full coordinate subtraction for
+            // the quadrant. $F95A/$F973 retain only the low byte of each magnitude.
+            int dy = ctx.Player.Y - s.Y;
+            int dx = ctx.Player.X - s.X;
+            int y = (dy < 0 ? 4 : 0) | (dx < 0 ? 2 : 0);
+            int ady = Math.Abs(dy) & 0xFF;
+            int adx = Math.Abs(dx) & 0xFF;
             if (adx < ady) { (adx, ady) = (ady, adx); y += 1; } // dominant axis first
             int refine = 0;
             int q = adx >> 2;
@@ -927,10 +948,11 @@ namespace Darkwing.Core
                 var other = ctx.Objects.Slots[2];
                 if (other.Active)
                 {
-                    int dx = System.Math.Abs((int)s.X - other.X) & 0xFF; // $855A keeps only the low byte
+                    var third = ctx.Objects.Slots[3];                    // $854B/$8569 use slot 3 even when X is 4
+                    int dx = System.Math.Abs((int)third.X - other.X) & 0xFF; // $855A keeps only the low byte
                     if (dx < 0x18)                                    // $8561
                     {
-                        int dy = (other.Y & 0xFF) - (s.Y & 0xFF);
+                        int dy = (other.Y & 0xFF) - (third.Y & 0xFF);
                         if (System.Math.Abs(dy) < 0x08)                // $8573
                             other.StateLow = 0x83;                     // $8577
                     }
@@ -981,7 +1003,7 @@ namespace Darkwing.Core
 
         internal static void WalkFaceR(ObjectSystem.Slot s) => s.Flags |= 0x40;
         internal static void WalkFaceL(ObjectSystem.Slot s) => s.Flags = (byte)(s.Flags & ~0x40);
-        private static void IntegrateYWrappedSubtract(ObjectSystem.Slot s)
+        internal static void IntegrateYWrappedSubtract(ObjectSystem.Slot s)
         {
             int fraction = s.YFrac - s.YVelFrac;
             s.YFrac = (byte)fraction;
@@ -1162,12 +1184,12 @@ namespace Darkwing.Core
             {
                 case 0x01: WalkFaceR(s); IntegrateXPos(s); break;                       // $8BFE
                 case 0x02: WalkFaceL(s); IntegrateXNeg(s); break;                       // $8C04
-                case 0x08: IntegrateYSub(s); break;                                     // $8C0A (F55E)
-                case 0x04: IntegrateYAdd(s); break;                                     // $8C0D (F539)
-                case 0x09: WalkFaceR(s); IntegrateXPos(s); IntegrateYSub(s); break;     // $8C10
-                case 0x05: WalkFaceR(s); IntegrateXPos(s); IntegrateYAdd(s); break;     // $8C19
-                case 0x0A: WalkFaceL(s); IntegrateXNeg(s); IntegrateYSub(s); break;     // $8C22
-                case 0x06: WalkFaceL(s); IntegrateXNeg(s); IntegrateYAdd(s); break;     // $8C2B
+                case 0x08: IntegrateYWrappedSubtract(s); break;                         // $8C0A (F55E)
+                case 0x04: IntegrateYRideSlot(s); break;                                // $8C0D (F539)
+                case 0x09: WalkFaceR(s); IntegrateXPos(s); IntegrateYWrappedSubtract(s); break; // $8C10
+                case 0x05: WalkFaceR(s); IntegrateXPos(s); IntegrateYRideSlot(s); break; // $8C19
+                case 0x0A: WalkFaceL(s); IntegrateXNeg(s); IntegrateYWrappedSubtract(s); break; // $8C22
+                case 0x06: WalkFaceL(s); IntegrateXNeg(s); IntegrateYRideSlot(s); break; // $8C2B
             }
         }
 
@@ -1221,20 +1243,20 @@ namespace Darkwing.Core
             if (landed && code >= 3)
             {
                 s.Direction ^= 3;
-                int i = RngE5PlusE4(false) & 0x03; // $8D3F
+                int i = RngE5PlusE4(true) & 0x03; // $8CF6 CMP #3 passed before $8D3F
                 s.YVelFrac = WalkerHopYF[i];
                 s.YVelInt = (sbyte)WalkerHopYI[i];
             }
             // $8D05: behavior $0C exits before the gas block — only $0D spits.
-            if (s.Behavior != 0x0C)
+            if (s.Behavior != 0x0C && s.AnimNumber == 0x41)
             {
-                if (s.AnimNumber == 0x41 && s.T490 == 0)
+                if (s.T490 == 0)
                 {
-                    s.T490 = WalkerDelay[RngE5PlusE4(false) & 0x07];
+                    s.T490 = WalkerDelay[RngE5PlusE4(true) & 0x07]; // $8D0F CMP #$41
                     ctx.Sfx?.Invoke(0x23);            // $8D1E LDA #$23 / JSR $F850
                     SpawnWalkerGas(ctx, s);
                 }
-                if (s.T490 != 0) s.T490--;
+                s.T490--;                             // $8D26 only runs in the standing pose
             }
         }
 
@@ -1283,7 +1305,13 @@ namespace Darkwing.Core
                 }
                 return;
             }
-            // lunge ($8DCE): while T480 != 0 bob, else integrate + X move
+            StepHoverArc(s, (byte)(ctx.Player.AreaId == 5 ? 0x0C : 0x06)); // $8E1C
+        }
+
+        // The $8DCE lunge and $AC46 hover use the same fourteen vectors and
+        // add only to Y-low. Crossing a byte boundary keeps the same room row.
+        private static void StepHoverArc(ObjectSystem.Slot s, byte cadence)
+        {
             if (s.T480 == 0)
             {
                 int i = BayonetPhases[s.T490] * 2; // bank6 $8E95
@@ -1292,7 +1320,7 @@ namespace Darkwing.Core
                 if (vx < 0) vx = -vx;
                 s.XVelFrac = (byte)vx; s.XVelInt = (byte)(vx >> 8);
                 s.T490++; if (s.T490 == 14) s.T490 = 0;
-                s.T480 = (byte)(ctx.Player.AreaId == 5 ? 0x0C : 0x06); // $8E1C LDA $31
+                s.T480 = cadence;
             }
             s.T480--;
             int yf = s.YFrac + s.YVelFrac;                           // $8E30-$8E40, LOW byte only
@@ -1749,35 +1777,35 @@ namespace Darkwing.Core
             }
         }
 
-        /// <summary>$A41E behaviors 15/38: riser bomb (state table $A538: 0 init,
-        /// 1 rise $939-ish via $A44D, 2 fall+despawn $A488). Rises 1 px/f + Y bob;
-        /// despawn at Y limits with SFX $2E cadence.</summary>
+        /// <summary>Bank 6 $A41E: the flinger's child descends, then lifts the hanging player
+        /// until it returns to the release height for its type.</summary>
         private static void Riser(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             switch (s.StateLow & 0x0F)
             {
                 case 0: // $A431
-                    s.T480 = s.T480; s.T4B0 = s.T4B0;
-                    s.YVelFrac = s.YVelFrac;
+                    // The indirect dispatch at $A429–$A42E leaves the high byte of $A431 in A.
+                    s.T480 = s.T4B0 = s.YVelFrac = 0xA4;
                     s.YVelInt = 1; s.T4A0 = 1; s.T490 = 8;
-                    s.StateLow = 1;
+                    s.StateLow++;
                     break;
-                case 1: // $A44D rise
-                    MoveY(s);
+                case 1: // $A44D
+                    IntegrateYRideSlot(s);
                     RiserWobble(s, ctx);
-                    int limit = s.Behavior == 0x38 ? 0x68 : 0x88;
-                    if (s.Y >= limit) { s.StateLow = 2; s.YVelFrac = (byte)0x80; s.YVelInt = 0; }
+                    int limit = s.Behavior == 0x38 ? 0x88 : 0x68;
+                    if ((byte)s.Y >= limit) { s.StateLow++; s.YVelFrac = 0x80; s.YVelInt = 0; }
                     s.T490--;
                     if (s.T490 == 0) { ctx.Sfx?.Invoke(0x2E); s.T490 = 8; }
                     break;
-                case 2: // $A488 fall
-                    IntegrateYSub(s);
+                case 2: // $A488
+                    IntegrateYRising(s);                               // $F55E
                     RiserWobble(s, ctx);
                     int floor = s.Behavior == 0x38 ? 0x48 : 0x18;
-                    if (s.Y <= floor)
+                    if ((byte)s.Y == floor)
                     {
-                        if (s.T480 != 0) { ctx.Player.State = 1; } // $F607 + $50=1
+                        if (s.T480 != 0) { ctx.Player.CutVelocity(); ctx.Player.State = 1; }
                         KillSlot(s);
+                        return;
                     }
                     s.T490--;
                     if (s.T490 == 0) { ctx.Sfx?.Invoke(0x2E); s.T490 = 0x10; }
@@ -1787,26 +1815,28 @@ namespace Darkwing.Core
 
         private static void RiserWobble(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            // $A4C4: proximity check vs player → carry the player up (state 4)
-            s.T4A0--;
-            if (s.T4A0 != 0) return;
-            if (s.T480 == 0)
+            if (--s.T4A0 != 0) return;
+            s.T4A0 = 1;                                            // $A523 normal retry
+            if (s.T480 != 0)
             {
-                if (ctx.Player.YVelInt >= 0) { s.T4A0 = 1; return; }
+                if (ctx.Player.YVelInt >= 0) return;
                 s.T480 = 0;
-                if (ctx.Player.State == 7 || s.X != ctx.Player.X || DistX(ctx, s) >= 8)
-                { s.T4A0 = 1; return; }
-                s.T4B0 = (byte)ctx.Player.Y;
-                if (DistY(ctx, s) < 0x11)
+                if (ctx.Player.PressedThisFrame == 4)              // $A4DA exact Down edge
                 {
-                    ctx.Player.State = 4;
-                    s.Y = (ushort)(s.Y + 0x10);
-                    s.T480 = 1;
-                    ctx.Player.YVelInt = -1;
+                    s.T4A0 = 0x1E;
+                    ctx.Player.State = 1;
+                    return;
                 }
-                else s.T4A0 = 1;
             }
-            else s.T4A0 = 1;
+            if (ctx.Player.State == 7 || (s.X >> 8) != (ctx.Player.X >> 8)) return;
+            if ((sbyte)(DistX(ctx, s) - 8) >= 0) return;          // $A4F1 BPL
+            s.T4B0 = (byte)ctx.Player.Y;
+            int dy = Math.Abs((byte)(s.T4B0 - 0x10) - (byte)s.Y);
+            if ((sbyte)(dy - 0x11) >= 0) return;                  // $A50A BPL
+            ctx.Player.State = 4;
+            ctx.Player.Y = (ushort)((ctx.Player.Y & 0xFF00) | (byte)(s.Y + 0x10));
+            s.T480 = 1;
+            ctx.Player.YVelInt = -1;
         }
 
         /// <summary>$9424 behavior 17: fish hopper. Idle anim $4D on the RNG delay
@@ -1900,8 +1930,7 @@ namespace Darkwing.Core
             }
             if (s.AnimNumber != 0x67)
             {
-                bool landed = FallAndLand(ctx, s, 0x28, 1); // $F2AF($28,$01) probe
-                if (ctx.ProbeResult == 0) return;
+                if (DescendAndProbe(ctx, s, 0x28, 1) == 0) return;
                 SetAnim(s, 0x67);
                 FacePlayerApply(ctx, s);
                 return;
@@ -1923,22 +1952,26 @@ namespace Darkwing.Core
             if ((s.StateLow & 0x0F) == 0)
             {
                 s.StateLow = 1;
-                s.T480 = GrabberDelay[RngE5PlusE4(false) & 0x07]; // $9648: E5 += E4
+                s.T480 = NextGrabberDelay(false);
             }
             if (s.T480 == 0)
             {
-                if (s.Flags == 0x50 || s.Flags == 0x10) return;
-                if (s.AnimFrame == 1 && s.AnimTimer == 0x10)
+                if (s.Flags != 0x50 && s.Flags != 0x10)
                 {
-                    s.T480 = GrabberDelay[RngE5PlusE4(false) & 0x07];
+                    if (s.AnimFrame != 1 || s.AnimTimer != 0x10) return;
+                    s.T480 = NextGrabberDelay(true); // $95E2 CMP #$10, equal
                     ctx.Sfx?.Invoke(0x32);
                     SpawnGrabberHand(ctx, s);
-                    return;
                 }
-                return;
             }
             s.AnimFrame = 0; s.AnimTimer = 0; // $F869
             s.T480--;
+        }
+
+        private static byte NextGrabberDelay(bool carry)
+        {
+            RngE4 = (byte)(RngE4 + RngE5 + (carry ? 1 : 0)); // $9648-$964D
+            return GrabberDelay[RngE4 & 7];
         }
 
         private static void SpawnGrabberHand(EnemyDispatcher ctx, ObjectSystem.Slot s)
@@ -1949,7 +1982,7 @@ namespace Darkwing.Core
             t.Direction = s.Direction;
             int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFEC) : 0x14; // $9644 {14 00, EC FF}
             t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y + 0x16);
+            t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y + 0x16)); // $962B copies Y-high
             SpawnInit(ctx, y, 0x9F);
             t.Behavior = 0x0B;
             t.BehaviorParam = 0x02;
@@ -2425,28 +2458,29 @@ namespace Darkwing.Core
                 s.T480 = 0x3C;
                 s.StateLow = 1;
             }
-            if (s.AnimNumber == 0x8C)
+            if (s.AnimNumber == 0x8C && s.T480 != 0)
             {
-                if (s.T480 == 0) return;
                 IntegrateYSub(s); // $F55E charge rise
                 s.T480--;
                 return;
             }
-            if (s.AnimNumber == 0x8A)
+            if (s.AnimNumber != 0x8C && s.AnimNumber != 0x8A)
             {
-                if (s.T490 != 0) { EightDirMover(s, ctx); return; }
-                s.Direction = DirToSector(ctx, s);
-                s.XVelFrac = FlyerDiveFrac[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
-                s.XVelInt = FlyerDiveInt[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
-                s.YVelFrac = FlyerRiseFrac[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
-                s.YVelInt = (sbyte)FlyerRiseInt[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
-                ApplyFacing(s); // $F808
-                s.T490++;
+                if (DistX(ctx, s) < 0x48) { SetAnim(s, 0x8C); return; }
+                if (ctx.PaletteMirror[1] != 0) return; // $9EB7 LDA $0301
+                s.AnimFrame = 0; s.AnimTimer = 0; // $F869
                 return;
             }
-            if (DistX(ctx, s) >= 0x48) { SetAnim(s, 0x8C); return; }
-            if (ctx.Objects.SpawnedBitmask(0x0301) != 0) return;
-            s.AnimFrame = 0; s.AnimTimer = 0; // $F869
+            if (s.T490 != 0) { EightDirMover(s, ctx); return; }
+            // $9ECC: a completed $8C charge and a fresh $8A share this release path.
+            s.Direction = DirToSector(ctx, s);
+            s.XVelFrac = FlyerDiveFrac[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
+            s.XVelInt = FlyerDiveInt[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
+            s.YVelFrac = FlyerRiseFrac[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
+            s.YVelInt = (sbyte)FlyerRiseInt[SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F];
+            ApplyFacing(s); // $F808
+            s.T490++;
+            EightDirMover(s, ctx); // $9EF9 JMP $8BDA, including the release frame
         }
 
         /// <summary>$9FCB behavior 3A: swooping flyer — descend $44/$03, on player
@@ -2473,13 +2507,13 @@ namespace Darkwing.Core
         }
 
         /// <summary>$A00A behavior 2E: fast zipper — dash phases ($82/$83 anims),
-        /// reverses on timer $50, SFX $2F cue at parity windows.</summary>
+        /// reverses on timer expiry and waits before its next dash.</summary>
         private static void Zipper(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             if ((s.StateLow & 0x0F) == 0)
             {
                 s.XVelFrac = 0; s.XVelInt = 2;
-                s.StateLow = 1;
+                s.StateLow++;
                 s.T480 = 0x28; s.T490 = 0x3C;
             }
             if (s.AnimNumber != 0x82 && s.AnimNumber != 0x83)
@@ -2496,7 +2530,7 @@ namespace Darkwing.Core
                     s.Direction ^= 3;
                     s.T480 = 0x50;
                     ApplyFacing(s); // $F808
-                    s.StateLow |= 0x02;
+                    s.StateLow++;
                     return;
                 }
                 s.T480--;
@@ -2507,7 +2541,7 @@ namespace Darkwing.Core
             {
                 s.T490 = 0x3C;
                 SetAnim(s, 0x82);
-                s.StateLow = 1;
+                s.StateLow--;
                 return;
             }
             s.T490--;
@@ -2519,7 +2553,7 @@ namespace Darkwing.Core
         {
             if ((s.StateLow & 0x0F) == 0)
             {
-                s.StateLow = 1;
+                s.StateLow++;
                 s.T480 = SwimmerWait[RngE5PlusE4(false) & 0x03]; // $A153
             }
             FacePlayerApply(ctx, s); // $F81D
@@ -2538,8 +2572,13 @@ namespace Darkwing.Core
             }
             else
             {
-                if (s.T480 == 0) { SetAnim(s, 0x7B); s.T480 = SwimmerWait[RngE5PlusE4(false) & 0x03]; return; }
-                s.T480--;
+                if (s.T480 == 0)
+                {
+                    bool carry = s.AnimNumber >= 0x7C; // $A0B6 CMP; $FA6C preserves carry.
+                    SetAnim(s, 0x7B);
+                    s.T480 = SwimmerWait[RngE5PlusE4(carry) & 3];
+                }
+                s.T480--;                                      // $A0CA also runs on the reload frame.
             }
         }
 
@@ -2551,7 +2590,7 @@ namespace Darkwing.Core
             t.Direction = s.Direction;
             int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFEE) : 0x12;
             t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y - 2);
+            t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - 2)); // $A131–$A13D copies the row unchanged.
             SpawnInit(ctx, y, 0x7D);
             t.Behavior = 0x0B;
             t.BehaviorParam = 0x02;
@@ -2566,87 +2605,110 @@ namespace Darkwing.Core
             {
                 s.XVelInt = 0; s.XVelFrac = (byte)0x80;
                 s.Direction = 1;
-                s.StateLow = 1;
+                s.StateLow++;
             }
-            if ((s.Direction & 1) != 0)
+            bool right = (s.Direction & 1) != 0;
+            byte wall = right ? WalkRight(ctx, s, 0x5C, 2) : WalkLeft(ctx, s, 0x5F, 2);
+            if (wall != 0) s.Direction ^= 3;
+            var player = ctx.Player;
+            int dy = DistY(ctx, s);
+            if ((s.Y >> 8) != (player.Y >> 8) || dy >= 0x15 || DistX(ctx, s) >= 0x10) return;
+            if (player.State == 0x0E && dy < 0x10)         // $A26A-$A283
             {
-                WalkRight(ctx, s, 0x5C, 2);
-                if (ctx.ProbeResult != 0) s.Direction ^= 3;
-            }
-            else
-            {
-                WalkLeft(ctx, s, 0x5F, 2);
-                if (ctx.ProbeResult != 0) s.Direction ^= 3;
-            }
-            if (s.Y == ctx.Player.Y && DistY(ctx, s) < 0x15 && DistX(ctx, s) < 0x10)
-                RollerCarry(ctx, s);
-        }
-
-        private static void RollerCarry(EnemyDispatcher ctx, ObjectSystem.Slot s)
-        {
-            if (ctx.Player.State == 0x0E) return;
-            if (ctx.Player.State != 0 && ctx.Player.State != 2 && ctx.Player.State != 3) return;
-            if (ctx.Player.State == 0x0E || ctx.Player.YVelInt < 0)
-            {
-                ctx.Player.State = 1;
-                ctx.Player.YVelFrac = 0xAB; ctx.Player.YVelInt = -1; // $F607
+                player.State = 1;
+                player.CutVelocity();
                 s.BehaviorParam = 0;
                 return;
             }
-            s.BehaviorParam = 0x8E;
+            if (player.YVelInt >= 0) s.BehaviorParam = 0x8E;
+            if (player.State is not (0x0E or 0 or 2 or 3)) return;
+            // $A1C1/$A234 carry in the direction of this move, including the turnaround frame.
+            int fraction = player.XFrac + (right ? 0x80 : -0x80);
+            player.XFrac = (byte)fraction;
+            player.X = (ushort)(player.X + (fraction >> 8));
+            if (player.ProbeSide(right) >= 3) player.SnapX(right);
         }
 
         /// <summary>$A28F behaviors 36/3E: grab-and-throw flinger (state machine
         /// $90D3-family states + children at X+$40/$20, Y $28/$48; behavior $15/$38
         /// children with flags $B0, param $47, HP $80, placement $80).</summary>
-        private static void Flinger(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        internal static void Flinger(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
+            bool tower = s.Behavior is 0x6A or 0x6B;
             if ((s.StateLow & 0x0F) == 0)
             {
-                s.YVelInt = 0; s.YVelFrac = (byte)0x80;
+                s.YVelInt = 0; s.YVelFrac = 0x80;
                 s.T490 = 0x10;
-                s.StateLow = 1;
-                s.T4B0 = (byte)(s.Y & 0xFF);
-                return;
+                s.StateLow++;
+                s.T4B0 = (byte)s.Y;
             }
             if (ctx.Player.State == 7) return;
-            if (ctx.Player.State == 0x0B) { FlingerJump(ctx, s); return; }
-            if (s.T480 == 0)
+            if (ctx.Player.State != 0x0B)
             {
-                if (DistX(ctx, s) < 0x0C) return;
-                if (DistY(ctx, s) >= 0x14 || DistY(ctx, s) < 0x0C) return;
-                if (ctx.Player.YVelInt < 0) { FlingerGrab(ctx, s); return; }
-                if (ctx.Player.State == 4) return;
-                ctx.Sfx?.Invoke(0x12);
-                ctx.Player.State = 4;
-                s.T480++;
-                return;
+                if (s.T480 == 0)
+                {
+                    // $A2C0–$A2D7: the flinger must be horizontally close and above the player.
+                    int dy = DistY(ctx, s);
+                    if (DistX(ctx, s) >= 12 || !PlayerAtOrBelowSlot(ctx, s) || dy < 12 || dy >= 20) return;
+                    if (ctx.Player.YVelInt >= 0)
+                    {
+                        FlingerGrab(ctx, s);
+                        return;
+                    }
+                }
+                else
+                {
+                    if ((s.StateLow & 2) == 0)
+                    {
+                        if (s.T490 == 0) { FlingerSpawn(ctx, s); return; }
+                        IntegrateYRideSlot(s);
+                        int fraction = ctx.Player.YFrac + 0x80;
+                        int low = ((byte)ctx.Player.Y + (fraction >> 8)) & 0xFF;
+                        ctx.Player.YFrac = (byte)fraction;
+                        // $A321–$A327 wraps only the low byte; it never writes the player's row.
+                        ctx.Player.Y = (ushort)((ctx.Player.Y & 0xFF00) | (byte)(low >= 0xF0 ? low + 0x10 : low));
+                        s.T490--;
+                        if (tower) return;                              // bank 1 $9163
+                    }
+                    if (ctx.Player.State == 4 || (ctx.Player.State == 6 && !tower)) return;
+                    if (ctx.Player.State <= 3 || ctx.Player.State == 6) { CarrierRelease(ctx, s); return; }
+                }
             }
-            FlingerThrow(ctx, s);
+
+            // $A345 can also be entered directly from player state $0B.
+            if (ctx.Player.YVelInt >= 0) { CarrierRelease(ctx, s); return; }
+            int distance = DistY(ctx, s);
+            if (PlayerAtOrBelowSlot(ctx, s) && distance >= 15 && distance < 20 && DistX(ctx, s) < 8)
+                FlingerGrab(ctx, s);
         }
 
         private static void FlingerGrab(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            if (DistY(ctx, s) >= 0x0F || DistY(ctx, s) < 0x0C || DistX(ctx, s) >= 8) return;
+            if (ctx.Player.State == 4) return;
             ctx.Player.State = 4;
+            ctx.Sfx?.Invoke(0x12);
+            s.T480++;
         }
 
-        private static void FlingerJump(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        private static void FlingerSpawn(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            if (ctx.Player.YVelInt < 0) FlingerGrab(ctx, s);
-        }
-
-        private static void FlingerThrow(EnemyDispatcher ctx, ObjectSystem.Slot s)
-        {
-            if ((s.StateLow & 0x02) != 0)
-            {
-                if (s.T490 == 0) { CarrierRelease(ctx, s); return; }
-                MoveY(s);
-                s.T490--;
-            }
-            if (ctx.Player.State == 0 || ctx.Player.State == 1 || ctx.Player.State == 2 ||
-                ctx.Player.State == 3 || ctx.Player.State == 6)
-                CarrierRelease(ctx, s);
+            s.StateLow++;                                               // $A35B
+            bool tower = s.Behavior is 0x6A or 0x6B;
+            byte kind = tower ? (s.Behavior == 0x6A ? (byte)0x90 : (byte)0x91) : (byte)0x80;
+            s.T4A0 = CountCarrierKind(ctx, kind) == 1 ? (byte)0xFF : (byte)0;
+            if (s.T4A0 != 0) return;
+            int index = ctx.FindFreeSlot();
+            if (index < 0) return;
+            var child = ctx.Objects.Slots[index];
+            bool shortThrow = s.Behavior == 0x36;
+            child.X = (ushort)(s.X + (tower || shortThrow ? 0x20 : 0x40));
+            child.Y = (ushort)((s.Y & 0xFF00) | (tower ? 0x18 : shortThrow ? 0x48 : 0x28));
+            SpawnInit(ctx, index, 0x34);
+            child.Behavior = tower ? (byte)0x6C : shortThrow ? (byte)0x38 : (byte)0x15;
+            child.Flags = 0xB0;
+            child.BehaviorParam = tower ? (byte)0 : (byte)0x47;
+            child.Health = tower ? (byte)0 : (byte)0x80;
+            child.PlacementIndex = kind;
         }
 
         /// <summary>$965D behavior 37: Sewer dropper/ceiling crawler (bank-6 copy, state table
@@ -2845,42 +2907,45 @@ namespace Darkwing.Core
                 s.YVelFrac = 0; s.YVelInt = 4;
                 ctx.Sfx?.Invoke(0x33);
                 s.T480--;
-                s.BehaviorParam = 0x51;
-                return;
+                SetAnim(s, 0x51);
             }
-            byte vi = (byte)s.YVelInt;
-            if (((vi & 0xFE) == 0xFE)) { SetAnim(s, 0x54); if (s.T490 == 0) BombFrogSpawn(ctx, s); }
-            else if (vi < 0) SetAnim(s, 0x53);
-            else SetAnim(s, 0x52);
-            if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0x28, 1);
-            else WalkLeft(ctx, s, 0x26, 1);
-            FacePlayerApply(ctx, s);
+            else if ((s.YVelInt & 0xFE) == 0xFE) // $A710: one throw attempt per jump
+            {
+                SetAnim(s, 0x54);
+                if (s.T490 != 0) return;
+                s.T490++;
+                if (BombFrogSpawn(ctx, s)) return; // $A798 returns directly
+            }
+            else
+            {
+                SetAnim(s, s.YVelInt < 0 ? (byte)0x53 : (byte)0x52);
+            }
+            FacePlayerApply(ctx, s); // $A720: turn in place
         }
 
-        private static void BombFrogSpawn(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        private static bool BombFrogSpawn(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
             int y = FindFreeSlot(ctx);
-            if (y < 0) return;
+            if (y < 0) return false;
             var t = ctx.Objects.Slots[y];
             t.Direction = s.Direction;
-            int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFF8) : 0x10; // $B2F8 {10 00, F8 FF}
-            t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y + 1);
+            int off = (s.Direction & 2) != 0 ? -16 : 16; // $B2F8
+            t.X = (ushort)(s.X + off);
+            t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y + 2)); // SEC; ADC #1, copy high byte
             SpawnInit(ctx, y, 0x55);
             t.Behavior = 0x0B;
             t.BehaviorParam = 0x0A;
-            int sector = SectorToPlayer(ctx, s);
-            s.T4B0 = (byte)sector;
-            t.XVelFrac = ThrowerFrac[sector & 0x0F];
-            t.XVelInt = ThrowerInt[sector & 0x0F];
-            t.YVelFrac = ThrowerYF2[sector & 0x0F];
-            t.YVelInt = (sbyte)ThrowerYI2[sector & 0x0F];
-            t.Direction = DirToSector(ctx, s);
+            int sector = SectorTable[SectorToPlayer(ctx, t)]; // $A770: aim from the child
+            t.XVelFrac = ThrowerFrac[sector];
+            t.XVelInt = ThrowerInt[sector];
+            t.YVelFrac = ThrowerYF2[sector];
+            t.YVelInt = (sbyte)ThrowerYI2[sector];
+            t.Direction = SectorDir[sector];
+            return true;
         }
 
         /// <summary>$A7D9 behavior 27: ceiling dropper — hang, |dx| < $58 → drop;
-        /// frame-2 flap ($0480 toggle, $04A0 count to 8 → anim $8E + $F5FC);
-        /// then fly at the player with the $F93F sectors ($AA42 tables).</summary>
+        /// two-tick bob, then animation $8E and a hopping patrol with wall turns.</summary>
         private static void Faller(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             if ((s.StateLow & 0x0F) == 0)
@@ -2896,14 +2961,14 @@ namespace Darkwing.Core
             if (DistX(ctx, s) < 0x58)
             {
                 s.StateLow = 2;
-                return;
+                FallerFly(s, ctx); // $A806 falls through to the first $A809 movement.
             }
         }
 
         private static void FallerFly(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.T480 == 0) { IntegrateYSub(s); s.T490++; }
-            else { IntegrateYAdd(s); }
+            if (s.T480 == 0) IntegrateYRising(s);
+            else IntegrateYRideSlot(s);
             s.T490++;
             if (s.T490 != 2) return;
             s.T480 ^= 1;
@@ -2913,15 +2978,31 @@ namespace Darkwing.Core
             {
                 SetAnim(s, 0x8E);
                 s.StateLow = 3;
-                ctx.Player.YVelFrac = 0xAB; ctx.Player.YVelInt = -1; // $F5FC
+                CutVelocity(s); // $A840 leaves X on the dropper.
             }
         }
 
         private static void FallerFlap(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.AnimNumber == 0x8F) return;
-            if (s.AnimFrame != 0x13 || s.AnimTimer != 2) return;
-            SetAnim(s, 0x8F);
+            if (s.AnimNumber != 0x8F)
+            {
+                if (s.AnimFrame != 0x13 || s.AnimTimer != 2) return;
+                SetAnim(s, 0x8F);
+            }
+            if ((ctx.ReadFrameParity() & 0x4F) == 0) ctx.Sfx?.Invoke(0x2F);
+            bool landed = FallAndLand(ctx, s, 0x56, 2);
+            byte wall = (s.Direction & 1) != 0 ? WalkRight(ctx, s, 0x50, 2) : WalkLeft(ctx, s, 0x53, 2);
+            if (!landed) return;
+            if (wall >= 3)
+            {
+                if (++s.T4B0 != 2)
+                {
+                    s.YVelFrac = 0xEC; s.YVelInt = 3;
+                    return;
+                }
+                s.Direction ^= 3;
+            }
+            s.T4B0 = 0;
         }
 
         /// <summary>$A8BB behavior 28: jumper — hang (anim $89→$87 flap), T480=$B4
@@ -2942,25 +3023,23 @@ namespace Darkwing.Core
             {
                 if (s.AnimNumber == 0x87)
                 {
-                    if (s.T490 == 0)
+                    if (s.AnimFrame == 0)
                     {
-                        if (s.AnimFrame == 0) IntegrateYSub(s);
-                        else return;
+                        if (s.T490 == 0) IntegrateYRising(s);
+                        else IntegrateYRideSlot(s);
                     }
-                    else if (s.AnimFrame == 0) { /* hold */ }
-                    else IntegrateYAdd(s);
                     if (s.T480 == 0)
                     {
                         s.T490 ^= 1;
                         s.T480 = (byte)0xB5;
                     }
                     s.T480--;
-                    if (s.Health == s.T4B0 && DistX(ctx, s) < 0x32) { JumperFire(ctx, s); return; }
+                    if (s.Health == s.T4B0 && DistX(ctx, s) >= 0x32) return;
                     s.T4B0 = s.Health;
                     if (s.Flags == 0x50 || s.Flags == 0x10) return;
                     JumperFire(ctx, s);
                     SetAnim(s, 0x88);
-                    s.StateLow |= 0x02;
+                    s.StateLow++;
                     return;
                 }
                 if (s.AnimNumber != 0x89)
@@ -2975,8 +3054,7 @@ namespace Darkwing.Core
             if (s.T4A0 == 0)
             {
                 s.T4A0 = 0x5B;
-                s.StateLow = 1;
-                return;
+                s.StateLow--;
             }
             s.T4A0--;
         }
@@ -2987,9 +3065,9 @@ namespace Darkwing.Core
             if (y < 0) return;
             var t = ctx.Objects.Slots[y];
             t.Direction = s.Direction;
-            int off = (s.Direction & 2) != 0 ? unchecked((short)0xFF0A) : 0x0A; // $A9BB
-            t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y - 0x14);
+            int off = (s.Direction & 2) != 0 ? -10 : 10; // $A9BB word table
+            t.X = (ushort)(s.X + off);
+            t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - 0x14)); // $A9A5 copies the page
             SpawnInit(ctx, y, 0x8A);
             t.Behavior = 0x29;
             t.BehaviorParam = 0x10;
@@ -3004,7 +3082,7 @@ namespace Darkwing.Core
             {
                 s.YVelInt = 0; s.YVelFrac = (byte)0x80;
                 s.T480 = 0x3C;
-                s.StateLow = 1;
+                s.StateLow++;
             }
             if (s.AnimNumber != 0x86)
             {
@@ -3015,21 +3093,26 @@ namespace Darkwing.Core
             if (s.T490 == 0)
             {
                 if (s.T480 == 0) { s.T490++; s.T480 = 0x1E; return; }
-                IntegrateYSub(s); // $F55E rise
+                IntegrateYWrappedSubtract(s); // $F55E rise
                 FacePlayerApply(ctx, s); // $F81D
                 s.T480--;
                 return;
             }
             if (s.T480 != 0) { s.T480--; return; }
-            if ((s.StateLow & 0x02) != 0) { EightDirMover(s, ctx); return; }
-            s.Direction = DirToSector(ctx, s);
-            int idx = SectorTable[SectorToPlayer(ctx, s) & 31] & 0x0F;
-            s.XVelFrac = AimFrac[idx];
-            s.XVelInt = AimInt[idx];
-            s.YVelFrac = AimYFrac[idx];
-            s.YVelInt = (sbyte)AimYInt[idx];
-            ApplyFacing(s); // $F808
-            s.StateLow |= 0x02;
+            if ((s.StateLow & 0x02) == 0)
+            {
+                int angle = SectorTable[SectorToPlayer(ctx, s)];
+                s.Direction = SectorDir[angle];
+                ushort speedX = ChaserSpeed[angle & 7];
+                ushort speedY = ChaserSpeed[(angle + 4) & 7];
+                s.XVelFrac = (byte)speedX;
+                s.XVelInt = (byte)(speedX >> 8);
+                s.YVelFrac = (byte)speedY;
+                s.YVelInt = (sbyte)(speedY >> 8);
+                ApplyFacing(s);
+                s.StateLow++; // $AA3C, then move on this update
+            }
+            EightDirMover(s, ctx);
         }
 
         /// <summary>$AA82 behavior 2C: accelerating bouncer — 1 px/f walk + $0C/256
@@ -3114,8 +3197,7 @@ namespace Darkwing.Core
             t.Health = 0;
         }
 
-        /// <summary>$ABBE behavior 2F: wall spitter — spits via the $030C/$032C VRAM
-        /// palette scratch (cycle $04A0 0..9, $0490=2 cadence).</summary>
+        /// <summary>$ABBE behavior 2F rotates four background colors every third actor tick.</summary>
         private static void Spitter(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             if ((s.StateLow & 0x0F) == 0)
@@ -3125,6 +3207,7 @@ namespace Darkwing.Core
             }
             if (s.T490 != 0) { s.T490--; return; }
             s.T490 = 2;
+            ctx.ApplySpitterPalette?.Invoke(s.T4A0);
             s.T4A0 += 4;
             if (s.T4A0 >= 0x0A) s.T4A0 = 0;
         }
@@ -3139,20 +3222,7 @@ namespace Darkwing.Core
                 s.StateLow = 1;
             }
             if (s.AnimNumber == 0x91) { Hopper2Frozen(s, ctx); return; }
-            if (s.T480 == 0)
-            {
-                int i = (s.T490 & 0x0F) * 2;
-                s.YVelFrac = HeavyVelFrac[i & 31];
-                s.YVelInt = (sbyte)HeavyVelInt[i & 31];
-                s.XVelFrac = HeavyVelFrac[(i + 1) & 31];
-                s.XVelInt = HeavyVelInt[(i + 1) & 31];
-                if ((sbyte)HeavyVelFrac[(i + 1) & 31] < 0) { s.XVelFrac++; s.XVelInt = (byte)~s.XVelInt; }
-                s.T490 = (byte)((s.T490 + 1) & 0x0F);
-                s.T480 = 6;
-            }
-            s.T480--;
-            IntegrateYAdd(s);
-            if ((s.Direction & 2) == 0) IntegrateXPos(s); else IntegrateXNeg(s);
+            StepHoverArc(s, 6);
             if (s.Health == 0)
             {
                 SetAnim(s, 0x91);
@@ -3169,23 +3239,23 @@ namespace Darkwing.Core
             byte st = (byte)(s.StateLow & 0x0F);
             if (st == 2) { Hopper2Walk(ctx, s); return; }
             if (st == 3) { Hopper2Dash(ctx, s); return; }
-            if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0x50, 2);
-            else WalkLeft(ctx, s, 0x53, 2);
-            if (ctx.ProbeResult != 0) s.StateLow |= 0x02;
+            if ((s.Direction & 1) == 0) { WalkRight(ctx, s, 0x50, 2); WalkFaceL(s); }
+            else { WalkLeft(ctx, s, 0x53, 2); WalkFaceR(s); }
+            if (ctx.ProbeResult != 0) s.StateLow++;
         }
 
         private static void Hopper2Walk(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            bool landed = FallAndLand(ctx, s, 0x28, 1); // $F2AF($28,$01)
+            DescendAndProbe(ctx, s, 0x28, 1);
             if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0x24, 1);
             else WalkLeft(ctx, s, 0x26, 1);
-            if (ctx.ProbeResult != 0) s.StateLow |= 0x02;
+            if (ctx.ProbeResult != 0) s.StateLow++;
         }
 
         private static void Hopper2Dash(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
             if ((s.Direction & 1) != 0) IntegrateXPos(s); else IntegrateXNeg(s);
-            IntegrateYSub(s); // $F55E
+            IntegrateYWrappedSubtract(s); // $AD57 → $F55E
         }
 
         /// <summary>$AD5B behavior 30: sliding turret — $0490=$20 slide cadence, HP
@@ -3197,27 +3267,21 @@ namespace Darkwing.Core
             {
                 s.T490 = 0x20;
                 s.XVelFrac = (byte)0x80; s.XVelInt = 1;
-                if (DistX(ctx, s) < 0) s.T480++;
+                if (ctx.Player.X >= s.X) s.T480++; // carry returned by $F928
                 ApplyFacing(s); // $F808
                 s.StateLow = 1;
             }
             s.Health |= 0x80;
-            if (s.T480 != 0)
-            {
-                IntegrateXPos(s);
-                if (DistX(ctx, s) < 0) { SliderTurn(ctx, s); }
-                return;
-            }
-            IntegrateXNeg(s);
-            if (DistX(ctx, s) >= 0) { SliderTurn(ctx, s); return; }
-            s.T490--;
-            if (s.T490 != 0) return;
-            SliderTurn(ctx, s);
+            bool right = s.T480 != 0;
+            if (right) IntegrateXPos(s); else IntegrateXNeg(s);
+            bool playerToRight = ctx.Player.X >= s.X;
+            if (right != playerToRight) s.Health ^= 0x80; // $ADC1 exposes the vulnerable side
+            if (--s.T490 == 0) SliderTurn(ctx, s, playerToRight);
         }
 
-        private static void SliderTurn(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        private static void SliderTurn(EnemyDispatcher ctx, ObjectSystem.Slot s, bool carry)
         {
-            int i = RngE5PlusE4(false) & 0x03; // $ADCA
+            int i = RngE5PlusE4(carry) & 0x03; // $ADCA inherits the $F928 side test
             s.XVelFrac = DrifterFrac[i];
             s.XVelInt = DrifterInt[i];
             s.T490 = DrifterDelay[i];
@@ -3280,7 +3344,7 @@ namespace Darkwing.Core
                 case 0: // $AECF
                     s.XVelFrac = (byte)0x80; s.XVelInt = 1;
                     s.T480 = 0; s.YVelFrac = 0; s.YVelInt = 0;
-                    s.StateLow = 1;
+                    s.StateLow++;
                     break;
                 case 1: // $AEE8 descend to |dx| < $30
                     if (DistX(ctx, s) < 0x30)
@@ -3290,95 +3354,104 @@ namespace Darkwing.Core
                         SetAnim(s, 0x61);
                         s.T4A0 = 0x31;
                         s.T4B0++;
-                        s.StateLow = 2;
+                        s.StateLow++;
                         return;
                     }
-                    StalkerArc(ctx, s, 0x62, 2);
+                    bool landed = FallAndLand(ctx, s, 0x62, 2);
+                    byte wall = StalkerMove(ctx, s);
+                    if (!landed) return;
+                    if (wall >= 3 && ++s.T480 != 3)
+                    {
+                        s.YVelInt = 4; s.YVelFrac = 0;
+                        return;
+                    }
+                    if (wall >= 3) s.Direction ^= 3;
+                    s.T480 = 0;
                     break;
-                case 2: // $AF5E throw + hover
-                    s.T4A0--;
-                    if (s.T4A0 != 0) { StalkerArc(ctx, s, 0x62, 2); return; }
-                    s.T490 = 0x1E;
-                    SetAnim(s, 0x60);
-                    s.YVelFrac = 0; s.YVelInt = 0;
-                    s.T4B0 = 0;
-                    s.StateLow = 3;
+                case 2: // $AF5E
+                    if (--s.T4A0 == 0)
+                    {
+                        s.T490 = 0x1E;
+                        SetAnim(s, 0x60);
+                        s.YVelFrac = 0; s.YVelInt = 0;
+                        s.T4B0 = 0; s.StateLow++;
+                        return;
+                    }
+                    if (s.T4A0 < 0x10 || s.T4A0 >= 0x20)
+                    {
+                        if (FallAndLand(ctx, s, 0x62, 2) && s.T4B0 != 0)
+                        {
+                            HeavySpawnPuff(ctx, s);
+                            s.T4B0--;
+                        }
+                    }
+                    s.XVelFrac = 0; s.XVelInt = 2; // $AFA6 loads zero and falls through to $AFAB
+                    if (StalkerMove(ctx, s) >= 3) s.Direction ^= 3;
                     break;
-                case 3: // $AEDA fall
+                case 3: // $AFDA
                     s.T490--;
                     if (!FallAndLand(ctx, s, 0x62, 2)) return;
                     FacePlayerApply(ctx, s); // $F81D
-                    if (s.T490 >= 0) return;
+                    if ((sbyte)s.T490 >= 0) return;
                     s.XVelFrac = (byte)0x80; s.XVelInt = 1;
-                    s.StateLow = 1;
-                    s.StateLow = (byte)(0x80 | 0);
+                    s.StateLow -= 2;
                     break;
             }
         }
 
-        private static void StalkerArc(EnemyDispatcher ctx, ObjectSystem.Slot s, byte a, byte y)
+        private static byte StalkerMove(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            bool landed = FallAndLand(ctx, s, a, y);
-            if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0x5C, y);
-            else WalkLeft(ctx, s, 0x5F, y);
-            if (landed) { s.T480++; if (s.T480 == 3) { s.Direction ^= 3; s.T480 = 0; } else { s.YVelInt = 4; s.YVelFrac = 0; } }
+            return (s.Direction & 1) != 0 ? WalkRight(ctx, s, 0x5C, 2) : WalkLeft(ctx, s, 0x5F, 2);
         }
 
-        /// <summary>$B007 behavior 32: sky bomber (state table $B30F/$B314: 0 wait,
-        /// 1 rise $B319, 2 hover $B32C, 3 anim $B378, 4 walk+jump $B398).</summary>
+        /// <summary>Bank 6 $B007: the bomber faces the player throughout the throw and recovery.</summary>
         private static void SkyBomber(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            switch (s.StateLow & 0x0F)
+            if ((s.StateLow & 15) == 0)
             {
-                case 0: // $B019 wait |dx| < $40, |dy| < $30
-                    if (DistX(ctx, s) < 0x40 && DistY(ctx, s) < 0x30)
-                    {
-                        s.StateLow = 1;
-                        SetAnim(s, 0x69);
-                        s.Health ^= (byte)0x80;
-                        s.T480 = 0x2D;
-                    }
-                    s.AnimFrame = 0; s.AnimTimer = 0; // $F869
-                    break;
-                case 1: // $B035 hover/throw
-                    FacePlayerApply(ctx, s); // $F81D
-                    if (s.AnimNumber != 0x6B)
-                    {
-                        if ((s.StateLow & 0x02) != 0) { SkyBomberReturn(s, ctx); return; }
-                        if (s.AnimFrame == 5 && s.AnimTimer == 8) { SetAnim(s, 0x6B); return; }
-                        return;
-                    }
-                    if (s.Flags == 0x50 || s.Flags == 0x10) return;
-                    if (s.AnimFrame == 1 && s.AnimTimer == 0)
-                    {
-                        SkyBomberBomb(ctx, s);
-                        return;
-                    }
-                    if (s.AnimFrame == 1 && s.AnimTimer == 0x10)
-                    {
-                        SetAnim(s, 0x6A);
-                        s.T490 = 0;
-                        s.StateLow |= 0x02;
-                        return;
-                    }
-                    break;
-                case 2: // $B0A2 return
-                    if (s.T480 != 0) { s.T480--; return; }
-                    if (s.AnimNumber != 0x72)
-                    {
-                        if (DistX(ctx, s) >= 0x40) { SetAnim(s, 0x72); return; }
-                        SetAnim(s, 0x6B);
-                        s.StateLow = 1;
-                        s.T480 = 0x2D;
-                        return;
-                    }
-                    SkyBomberReturn(s, ctx);
-                    break;
+                if (DistX(ctx, s) < 0x40 && DistY(ctx, s) < 0x30)
+                {
+                    s.StateLow++;
+                    SetAnim(s, 0x69);
+                    s.Health ^= 0x80;
+                    s.T480 = 0x2D;
+                }
+                s.AnimFrame = s.AnimTimer = 0;
+                return;
             }
-        }
-
-        private static void SkyBomberReturn(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
+            FacePlayerApply(ctx, s);
+            if (s.AnimNumber == 0x6B)
+            {
+                if (s.Flags == 0x50 || s.Flags == 0x10 || s.AnimFrame != 1) return;
+                if (s.AnimTimer == 0x10)
+                {
+                    SetAnim(s, 0x6A);
+                    s.T490 = 0;
+                    s.StateLow++;
+                    return;
+                }
+                if (s.AnimTimer != 0) return;
+                ctx.Sfx?.Invoke(0x29);
+                SkyBomberBomb(ctx, s);
+                if (++s.T490 != 2) return;
+            }
+            else if ((s.StateLow & 2) == 0)
+            {
+                if (s.AnimFrame == 5 && s.AnimTimer == 8) SetAnim(s, 0x6B);
+                return;
+            }
+            if (s.T480 != 0) { s.T480--; return; }
+            if (s.AnimNumber != 0x72)
+            {
+                if (DistX(ctx, s) < 0x40)
+                {
+                    SetAnim(s, 0x6B);
+                    s.StateLow--;
+                    s.T480 = 0x2C; // $B0BF followed by $B0C2 DEC
+                    return;
+                }
+                SetAnim(s, 0x72);
+            }
             if (s.AnimFrame == 5 && s.AnimTimer == 8)
             {
                 s.Health |= 0x80;
@@ -3389,8 +3462,19 @@ namespace Darkwing.Core
 
         private static void SkyBomberBomb(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            ctx.Sfx?.Invoke(0x29);
-            SpawnRainSplash(ctx, s); // $B0EC: anim $6C child, behavior 0B, param $13
+            int slot = FindFreeSlot(ctx);
+            if (slot < 0) return;
+            var shot = ctx.Objects.Slots[slot];
+            shot.Direction = s.Direction;
+            shot.X = (ushort)(s.X + ((s.Direction & 2) == 0 ? 0x26 : -0x26));
+            shot.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - 0x18)); // $B11C keeps the parent's page.
+            SpawnInit(ctx, slot, 0x6C);
+            shot.Behavior = 0x0B;
+            shot.BehaviorParam = 0x13;
+            int aim = SectorTable[SectorToPlayer(ctx, shot)];
+            shot.Direction = SectorDir[aim];
+            shot.XVelFrac = AimFrac[aim]; shot.XVelInt = AimInt[aim];
+            shot.YVelFrac = AimYFrac[aim]; shot.YVelInt = (sbyte)AimYInt[aim];
         }
 
         /// <summary>$B1D3 behavior 3D: mini door prop (spawned child): gravity fall;
@@ -3401,60 +3485,114 @@ namespace Darkwing.Core
             {
                 s.YVelFrac = 0; s.YVelInt = 3;
                 s.StateLow = 1;
-                // cutscene gating ($B1E5): table $22/$2F/$FC reads — skip outside scenes
+                var player = ctx.Player;
+                if (player.GridAt?.Invoke(player.CellIndex) == 0xB3 &&
+                    player.ScrollMode == 2 && (byte)player.ScrollX < 0x40)
+                {
+                    KillSlot(s);
+                    return;
+                }
             }
             byte st = (byte)(s.StateLow & 0x0F);
-            if (st == 2) { s.T480--; if (s.T480 == 0) s.StateLow++; return; }
-            if (st == 3) { if (s.T490 == 0) { StalkerArc(ctx, s, 0x62, 2); } EightDirMover(s, ctx); return; }
-            if (s.AnimNumber == 0x6E) return;
-            MoveY(s); // $F539-style rise/fall: falls with gravity via $F55E
-            if (s.Y >= 0x4C) { s.BehaviorParam = 0x6E; }
-        }
-
-        /// <summary>$B2FC behaviors 40/41: hover bomber — bob arcs, bombs on the
-        /// $B427/$B42B RNG pairs, $04A0 HP latch, anim $71/$74/$77/$79 cadence.</summary>
-        private static void HoverBomber(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            if ((s.StateLow & 0x0F) == 0)
+            if (st == 2)
             {
-                s.XVelFrac = 0; s.XVelInt = 1;
-                s.StateLow = 1;
-            }
-            if (s.AnimNumber == 0x71) { HoverBomberBombing(s, ctx); return; }
-            if (s.AnimNumber == 0x74) { HoverBomberHop(s, ctx); return; }
-            if (DistX(ctx, s) < 0x48) { SetAnim(s, 0x71); return; }
-        }
-
-        private static void HoverBomberBombing(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            if ((s.StateLow & 0x02) != 0) { HoverBomberLatch(s, ctx); return; }
-            if (s.AnimFrame == 2 && s.AnimTimer == 4)
-            {
-                FacePlayerApply(ctx, s); // $F81D
-                HoverBomberBomb(ctx, s);
-                s.StateLow |= 0x02;
+                if (s.T480 == 0) s.StateLow++; else s.T480--;
                 return;
             }
-        }
-
-        private static void HoverBomberLatch(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            s.Health = 1;
-            SetAnim(s, 0x74);
-        }
-
-        private static void HoverBomberHop(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            bool landed = FallAndLand(ctx, s, 6, 2); // $F2D7($06,$02)
-            if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0, 2);
-            else WalkLeft(ctx, s, 3, 2);
-            if (landed && ctx.ProbeResult >= 3)
+            if (st == 3)
             {
-                s.T490++;
-                if (s.T490 == 4) { s.Direction ^= 3; s.T480 = 1; }
-                else { s.YVelFrac = (byte)0xDC; s.YVelInt = 3; }
+                if (s.T490 == 0)
+                {
+                    int aim = SectorTable[SectorToPlayer(ctx, s)];
+                    s.Direction = SectorDir[aim];
+                    s.XVelFrac = ThrowerFrac[aim]; s.XVelInt = ThrowerInt[aim];
+                    s.YVelFrac = ThrowerYF2[aim]; s.YVelInt = (sbyte)ThrowerYI2[aim];
+                    ApplyFacing(s);
+                    s.T490++;
+                }
+                EightDirMover(s, ctx);
+                return;
+            }
+            if (s.AnimNumber != 0x6E)
+            {
+                IntegrateYRideSlot(s);
+                if ((byte)s.Y >= 0x4C) SetAnim(s, 0x6E);
+                return;
+            }
+            if (s.Flags == 0x50 || s.Flags == 0x10 || s.AnimFrame != 1) return;
+            int childIndex = FindFreeSlot(ctx); // $B27F
+            if (childIndex >= 0)
+            {
+                var child = ctx.Objects.Slots[childIndex];
+                child.X = (ushort)(s.X + ((s.Direction & 2) != 0 ? -16 : 16));
+                child.Y = s.Y;
+                SpawnInit(ctx, childIndex, 0x6F);
+                child.Behavior = 0x0B;
+                child.BehaviorParam = 0x0A;
+                int aim = SectorTable[SectorToPlayer(ctx, s)];
+                child.Direction = SectorDir[aim];
+                child.XVelFrac = AimFrac[aim]; child.XVelInt = AimInt[aim];
+                child.YVelFrac = AimYFrac[aim]; child.YVelInt = (sbyte)AimYInt[aim];
+            }
+            s.T480 = 0x1E;
+            s.StateLow++;
+            SetAnim(s, 0x6D);
+        }
+
+        /// <summary>$B2FC: fires two shots per cycle until hit below six HP, then
+        /// sheds its armor, walks, and switches to aimed hops when its HP reaches zero.</summary>
+        private static void HoverBomber(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            switch (s.StateLow & 15)
+            {
+                case 0:
+                    s.T480 = 8; s.StateLow++; s.XVelFrac = 0xE6; s.XVelInt = 0;
+                    return;
+                case 1:
+                    if (s.Health < 6)
+                    {
+                        s.StateLow++; s.T480 = s.Health; s.Health = 0x80; SetAnim(s, 0x77);
+                        return;
+                    }
+                    if (s.T490 == 2)
+                    {
+                        if (++s.T480 == 0x3C) s.T490 = 0;
+                        return;
+                    }
+                    FacePlayerApply(ctx, s);
+                    if (s.T480 == 0)
+                    {
+                        HoverBomberBomb(ctx, s); s.T490++; s.T480 = 0x14;
+                    }
+                    s.T480--;
+                    return;
+                case 2:
+                    if (s.AnimFrame != 0x10 || s.AnimTimer != 2) return;
+                    SetAnim(s, 0x78); s.Health = s.T480; s.StateLow++;
+                    FacePlayerApply(ctx, s);
+                    return;
+                case 3:
+                    bool landed = FallAndLand(ctx, s, 6, 2);
+                    if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0, 2);
+                    else WalkLeft(ctx, s, 3, 2);
+                    if (landed && ctx.ProbeResult >= 3) s.Direction ^= 3;
+                    if (s.Health != 0) return;
+                    SetAnim(s, 0x79); s.XVelFrac = 0x80; s.XVelInt = 1;
+                    s.BehaviorParam = 0x44; s.StateLow++;
+                    return;
+                case 4:
+                    if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0x44, 2);
+                    else WalkLeft(ctx, s, 0x47, 2);
+                    if (!FallAndLand(ctx, s, 0x4A, 2)) { SetAnim(s, 0xA7); return; }
+                    int roll = RngE5PlusE4(true) & 3; // $B403 BCC falls through with C=1
+                    s.YVelFrac = BomberHopFrac[roll]; s.YVelInt = BomberHopInt[roll];
+                    FacePlayer(ctx, s); SetAnim(s, 0x79);
+                    return;
             }
         }
+
+        private static readonly byte[] BomberHopFrac = { 0xDC, 0x8C, 0xEA, 0x8C };
+        private static readonly sbyte[] BomberHopInt = { 3, 5, 7, 5 };
 
         private static void HoverBomberBomb(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
@@ -3464,7 +3602,7 @@ namespace Darkwing.Core
             t.Direction = s.Direction;
             int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFF4) : 0x0C; // $B47F
             t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y + 2);
+            t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y + 2)); // $B45F copies Y-high
             SpawnInit(ctx, y, 0x6F);
             t.Behavior = 0x0B;
             t.BehaviorParam = 0x0A;
@@ -3498,7 +3636,7 @@ namespace Darkwing.Core
             {
                 FacePlayerApply(ctx, s); // $F81D
                 LickerChild(ctx, s);
-                s.StateLow |= 0x02;
+                s.StateLow++; // $B4C8
             }
         }
 
@@ -3510,7 +3648,7 @@ namespace Darkwing.Core
             t.Direction = s.Direction;
             int off = (s.Direction & 2) != 0 ? unchecked((short)0xFFEE) : 0x12; // $B56C
             t.X = (ushort)((short)(s.X + off));
-            t.Y = (ushort)(s.Y - 0x14);
+            t.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - 0x14)); // $B548-$B554 copies the page
             SpawnInit(ctx, y, 0x70);
             t.Behavior = 0x43;
             t.BehaviorParam = 0x40;
@@ -3522,12 +3660,13 @@ namespace Darkwing.Core
             bool landed = FallAndLand(ctx, s, 6, 2); // $F2D7($06,$02)
             if ((s.Direction & 1) != 0) WalkRight(ctx, s, 0, 2);
             else WalkLeft(ctx, s, 3, 2);
-            if (landed && ctx.ProbeResult >= 3)
+            if (!landed) return;
+            if (ctx.ProbeResult >= 3)
             {
-                s.T490++;
-                if (s.T490 == 4) { s.Direction ^= 3; s.T480 = 1; }
-                else { s.YVelFrac = (byte)0xDC; s.YVelInt = 3; }
+                if (++s.T490 != 4) { s.YVelFrac = 0xDC; s.YVelInt = 3; return; }
+                s.Direction ^= 3;
             }
+            s.T480 = 1; // $B51B, also reached for a landing with $10 below three
         }
 
         /// <summary>$B570 behavior 43: hop lobber — hops (RNG pairs $B5EB/$B5EE),
@@ -3544,12 +3683,12 @@ namespace Darkwing.Core
             {
                 if ((s.StateLow & 0x02) == 0)
                 {
-                    s.StateLow |= 0x02;
+                    s.StateLow++; // $B5C1
                     s.YVelFrac = 0x44; s.YVelInt = 3;
                     s.XVelFrac = (byte)0x80; s.XVelInt = 0;
                 }
                 if ((s.Direction & 1) != 0) IntegrateXPos(s); else IntegrateXNeg(s);
-                MoveY(s); // $F5C9
+                ApplyYVelocityDecay(s, ctx.Player.GravityFrac); // $B5E8 JMP $F5C9
                 return;
             }
             bool landed = FallAndLand(ctx, s, 6, 2); // $F2D7($06,$02)
@@ -3564,29 +3703,74 @@ namespace Darkwing.Core
             if ((s.Direction & 1) != 0) IntegrateXPos(s); else IntegrateXNeg(s);
         }
 
-        /// <summary>$9822 behavior 46: grab-carry controller (shared with the swimmer
-        /// state 4): watches the grabbed player, $C2F9 cutscene hooks ($98B0).</summary>
+        /// <summary>$9822 behavior 46: grab-carry controller. Unlike the other carriers,
+        /// State 4 persists, and both the failed approach and grab have their own $C2F9/$18 hooks.</summary>
         private static void GrabbedCarrier(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             if ((s.StateLow & 0x0F) == 0)
             {
                 s.T480 = 0;
-                s.StateLow = 1;
+                s.StateLow++;                                             // $982C INC $04D0,X
             }
-            if (ctx.Player.State == 7) return;
-            if (ctx.Player.State == 0x0B) { GrabbedWatch(ctx, s); return; }
-            if (s.T480 == 0)
+            if (ctx.Player.State == 7) return;                            // $9833
+            if (ctx.Player.State == 0x0B)                                 // $9839 → $989F
             {
-                if (DistX(ctx, s) < 0x0C) return;
-                if (DistY(ctx, s) >= 0x18 || DistY(ctx, s) < 0x0C) return;
-                if (ctx.Player.YVelInt < 0) { ctx.Player.State = 4; return; }
-                if (ctx.Player.State == 4) return;
-                ctx.Player.State = 4;
-                ctx.Sfx?.Invoke(0x2C);
-                s.T480++;
+                if (ctx.Player.YVelInt < 0) Carrier46RisingGate(ctx, s);
+                else s.StateLow = 0x80;
                 return;
             }
-            GrabbedWatch(ctx, s);
+            if (s.T480 != 0)                                              // $983E → $9892
+            {
+                if (ctx.Player.State == 0) { Carrier46Palette11(ctx); return; }
+                if (ctx.Player.State == 4) return;                        // $9896 → $98A9 RTS
+                if (ctx.Player.State == 1 && ctx.Player.YVelInt >= 0)
+                    s.StateLow = 0x80;                                    // $98AA BPL $98A4
+                return;
+            }
+            if (DistX(ctx, s) >= 0x0C) { Carrier46Palette11(ctx); return; } // $9845 → $988E
+            if (!PlayerAtOrBelowSlot(ctx, s)) return;                     // $984A BCC ($F919 carry)
+            int dy = DistY(ctx, s);
+            if (dy >= 0x18) return;                                       // $984E
+            if (dy < 0x0C) { Carrier46Palette11(ctx); return; }            // $9852 → $988E
+            if (ctx.Player.YVelInt < 0) Carrier46RisingGate(ctx, s);       // $9857 → $9879
+            else Carrier46Grab(ctx, s);                                    // $9859 fall-through
+        }
+
+        /// <summary>$9859: grab, SFX $2C, palette 4, explicit $18=$FF, then T480++.</summary>
+        private static void Carrier46Grab(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        {
+            if (ctx.Player.State == 4) return;
+            ctx.Player.State = 4;
+            ctx.Sfx?.Invoke(0x2C);
+            ctx.LoadBackgroundPalette?.Invoke(4);                          // $986C JSR $C2F9
+            ctx.SetPaletteUploadFlag?.Invoke(0xFF);                        // $9871-$9873
+            s.T480++;
+        }
+
+        /// <summary>$9879: while rising, only Y=$14..$16 and DistX<8 can reach $9859.</summary>
+        private static void Carrier46RisingGate(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        {
+            if (!PlayerAtOrBelowSlot(ctx, s)) return;
+            int dy = DistY(ctx, s);
+            if (dy < 0x14 || dy >= 0x17) return;
+            if (DistX(ctx, s) >= 0x08) return;
+            Carrier46Grab(ctx, s);
+        }
+
+        /// <summary>$98B0: count live anim-$98/T480=1 carriers in slots 15..5;
+        /// an active grab or invulnerability suppresses palette $11 and its direct STA $18.</summary>
+        private static void Carrier46Palette11(EnemyDispatcher ctx)
+        {
+            int count = 0;
+            for (int y = 0x0F; y >= 0x05; y--)
+            {
+                var slot = ctx.Objects.Slots[y];
+                if (slot.Active && slot.AnimNumber == 0x98 && slot.T480 == 1) count++; // $98B6 tests bit 7 of $04D0
+            }
+            if (count != 0 && ctx.Player.State == 4) return;
+            if (ctx.Player.InvulnFrames != 0) return;
+            byte last = ctx.LoadBackgroundPalette?.Invoke(0x11) ?? 0;       // $98D3 JSR $C2F9
+            ctx.SetPaletteUploadFlag?.Invoke(last);                         // $98D6 STA $18
         }
 
 
@@ -3659,10 +3843,12 @@ namespace Darkwing.Core
             int cls = s.BehaviorParam & 0x1F;
             int yHalf = TouchYHalf[cls];
             int pAnim = ctx.Objects.Slots[0].AnimNumber;
-            if (pAnim == 6 || pAnim == 7) yHalf -= 8; // climbing
+            if (pAnim == 6 || pAnim == 7) yHalf = (byte)(yHalf - 8);
             int xHalf = TouchXHalf[cls];
-            int dx = Math.Abs((short)(p.X - s.X));
-            int dy = Math.Abs((short)(p.Y - s.Y));
+            // $FBCB retrieves X-low after subtracting X-high for the sign. $FBD7
+            // compares just Y-low, even when the player has crossed a room row.
+            int dx = DistX(ctx, s);
+            int dy = DistY(ctx, s);
             return dx < xHalf && dy < yHalf;
         }
     }
@@ -3763,8 +3949,8 @@ namespace Darkwing.Core
             // $8836/$88B6: only these seven bodies read $3B ($984E/$99AE/$9DDA/$A166/$A626/
             // $A992/$AFB6), and six of them read it behind their own $04D0&$0F init gate, so
             // the frame that first activates a boss takes the init pass and no decrement.
-            if (DefeatTimer != 0 && behavior is 0x49 or 0x4A or 0x51 or 0x54 or 0x57 or 0x5A or 0x5F or 0x60 &&
-                (behavior is 0x5F or 0x60 || (s.StateLow & 0x0F) != 0))   // $AFB6 follows $AFA0 INC $04D0,X
+            if (DefeatTimer != 0 && behavior is 0x4A or 0x51 or 0x54 or 0x57 or 0x5A &&
+                (s.StateLow & 0x0F) != 0)
             {
                 if (DefeatTimer == 1)                                      // $F880: CMP #$01 branch only
                 {
@@ -3773,7 +3959,7 @@ namespace Darkwing.Core
                 }
                 DefeatTimer--;                                              // $9855 DEC $3B
                 ctx.Player.IntroHoldFlag = DefeatTimer;
-                if (behavior is 0x51 or 0x57 or 0x5A or 0x5F or 0x60)
+                if (behavior is 0x51 or 0x57 or 0x5A)
                 { s.AnimFrame = 0; s.AnimTimer = 0; }                        // $F869: STA $0410,X / $0430,X
                 return;
             }
@@ -3798,22 +3984,25 @@ namespace Darkwing.Core
                 case 0x5A: Megavolt(s, ctx); break;                 // $A977
                 case 0x5B: MegavoltShotA(s, ctx); break;            // $AC90
                 case 0x5C: MegavoltShotB(s, ctx); break;            // $ACF2
-                case 0x5D: OrbChild(s, ctx); break;                 // $94E2
-                case 0x5E: OrbCore(s, ctx); break;                  // $9350
+                case 0x5D: BonusTarget(s, ctx); break;              // $94E2
+                case 0x5E: BonusController(s, ctx); break;          // $9350
                 case 0x5F: case 0x60: SteelbeakMinion(s, ctx); break; // $AF91
-                case 0x61: SteelbeakMinionC(s, ctx); break;         // $B1D4
+                case 0x61: SteelbeakBarrier(s, ctx); break;         // $B1D4
                 case 0x62: Steelbeak(s, ctx); break;                // $AD6F
-                case 0x63: OrbSpawner(s, ctx); break;               // $933D (bank 1)
+                case 0x63:
+                    if (EnemyBehaviors.DistX(ctx, s) < 0x18 && EnemyBehaviors.DistY(ctx, s) < 0x10)
+                        ctx.Player.WallBlocked = 0xFF;              // $933D-$934F
+                    break;
                 case 0x64: SteelbeakFlame(s, ctx); break;           // $AD23
                 case 0x66: BallChildWalker(s, ctx); break;          // $8937
-                case 0x68: Stalactite(s, ctx); break;               // $8E7A
-                case 0x69: GrabberVerifier(s, ctx); break;          // $9694
-                case 0x6A: case 0x6B: TowerRiser(s, ctx); break;    // $90C5
+                case 0x68: DescendingPlatform(s, ctx); break;       // $8E7A
+                case 0x69: BonusBasket(s, ctx); break;              // $9694
+                case 0x6A: case 0x6B: EnemyBehaviors.Flinger(s, ctx); break; // $90C5
                 case 0x6C: SwingerChild(s, ctx); break;             // $923E
                 case 0x70: case 0x71: case 0x72: case 0x73:
                 case 0x74: case 0x75: case 0x76: case 0x77:
                 case 0x78: case 0x79: case 0x7A: case 0x7B:
-                case 0x7C: case 0x7D: MissionDoor(s, ctx); break;   // $96C9
+                case 0x7C: case 0x7D: BonusDoor(s, ctx); break;     // $96C9
                 case 0x7E: DroidSmashChild(s, ctx); break;            // $9083
                 case 0x7F: CageDroid(s, ctx); break;                // $8F71
                 default: break;
@@ -3822,22 +4011,87 @@ namespace Darkwing.Core
 
         // ---- shared minor boss helpers ----
 
-        /// <summary>$8989 hop-lift: grabs the player (SFX $12) and carries upward.</summary>
+        /// <summary>$8989 hanging switches. Grabbing a switch pulls it down eight pixels
+        /// over sixteen updates; full travel releases the associated rolling ball.</summary>
         private static void HopLift(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.StateLow == 0)
+            if ((s.StateLow & 15) == 0)
             {
-                if (ctx.TouchTest(s))
+                s.YVelInt = 0; s.YVelFrac = 0x80;
+                s.T490 = 0x10;
+                s.StateLow++;
+                s.T4B0 = (byte)s.Y;
+            }
+            var p = ctx.Player;
+            if (s.Behavior == 0x6E || p.State == 7) return; // $8C04 / $89C7
+            bool firstSwitch = s.Behavior == 0x48;
+            if (p.State != 0x0B && s.T480 != 0)
+            {
+                if ((s.StateLow & 2) == 0)
                 {
-                    ctx.Sfx?.Invoke(0x12);
-                    ctx.Player.State = 0x12; // grabbed
-                    s.StateLow = 1;
+                    if (s.T490 == 0)
+                    {
+                        s.StateLow++;
+                        ReleaseSwitchBall(ctx, s);
+                        return;
+                    }
+                    EnemyBehaviors.IntegrateYRideSlot(s);
+                    int fraction = p.YFrac + 0x80;
+                    p.YFrac = (byte)fraction;
+                    p.Y = (ushort)((p.Y & 0xFF00) | (byte)(p.Y + (fraction >> 8)));
+                    s.T490--;
+                    return;
                 }
+                if (p.State == 4 || (!firstSwitch && p.State == 0)) return;
+                if (p.State is 0 or 1 or 2 or 6 || p.YVelInt >= 0)
+                {
+                    ResetHangingSwitch(s);
+                    return;
+                }
+            }
+            else if (p.State == 0x0B && p.YVelInt >= 0)
+            {
+                ResetHangingSwitch(s);
                 return;
             }
-            ctx.Player.Y = (ushort)(ctx.Player.Y - 1); // lift
-            ctx.Player.X = s.X;
-            if (s.Y < 0x20) s.Active = false;
+            int dy = (byte)p.Y - (byte)s.Y; // $F919 carry requires player Y-low >= switch Y-low
+            int dx = EnemyBehaviors.DistX(ctx, s);
+            if (p.YVelInt < 0)
+            {
+                if (firstSwitch && (p.Y >> 8) != (s.Y >> 8)) return;
+                if (dx >= 8 || dy < (firstSwitch ? 15 : 14) || dy >= (s.Behavior == 0x6F ? 18 : 20)) return;
+            }
+            else if (dx >= 12 || dy < 12 || dy >= 20) return;
+            if (p.State == 4) return;
+            p.State = 4;
+            ctx.Sfx?.Invoke(0x12);
+            s.T480++;
+        }
+
+        private static void ResetHangingSwitch(ObjectSystem.Slot s)
+        {
+            s.Y = (ushort)((s.Y & 0xFF00) | s.T4B0);
+            s.StateLow = 0; s.T480 = 0;
+        }
+
+        private static void ReleaseSwitchBall(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        {
+            byte tag = s.Behavior == 0x48 ? (byte)0x80 : s.Behavior == 0x6D ? (byte)0x81 : (byte)0x83;
+            int count = 0;
+            for (int i = 15; i >= 5; i--)
+                if (ctx.Objects.Slots[i].Active && ctx.Objects.Slots[i].PlacementIndex == tag) count++;
+            s.T4A0 = count == 1 ? (byte)0xFF : (byte)0; // $8B07 checks for exactly one
+            if (s.T4A0 != 0) return;
+            int index = EnemyBehaviors.FindFreeSlot(ctx);
+            if (index < 0) return;
+            var ball = ctx.Objects.Slots[index];
+            ball.X = tag == 0x80 ? (ushort)(s.X + 0x1C) :
+                (ushort)((s.X & 0xFF00) | (byte)(s.X - (tag == 0x81 ? 0x44 : 8)));
+            ball.Y = (ushort)((s.Y & 0xFF00) | (tag == 0x80 ? 0x78 : tag == 0x81 ? 0xC8 : 0xA7));
+            EnemyBehaviors.SpawnInit(ctx, index, 0x33);
+            ball.Flags = 0xF0; ball.Behavior = 0x66; ball.BehaviorParam = 0x8E;
+            ball.XVelFrac = 0; ball.Health = 0; ball.XVelInt = 1;
+            ball.PlacementIndex = tag;
         }
 
         /// <summary>$B3F8 defeat pop: rise $44/$03, flags $D0, SFX $1E; at Y >= $E0 →
@@ -3945,48 +4199,89 @@ namespace Darkwing.Core
             }
         }
 
-        /// <summary>$8937 ball child walker: short walk then pop.</summary>
+        /// <summary>$8937 switch ball: roll right, stop for 60 updates, then roll left at half speed.</summary>
         private static void BallChildWalker(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.StateLow == 0)
+            if ((s.StateLow & 15) == 0)
             {
-                s.StateLow = 1;
-                s.T480 = 0x20;
-                s.Direction = 1;
+                s.T480 = 0x1E; s.T490 = 0x3C; s.StateLow++;
             }
-            if ((s.Direction & 1) != 0) ctx.WalkRight(s, 0, 2); else ctx.WalkLeft(s, 3, 2);
-            if (--s.T480 == 0) EnemyBehaviors.KillSlot(s);
-        }
-
-        /// <summary>$8E7A stalactite drop: fall and shatter.</summary>
-        private static void Stalactite(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            if (s.StateLow == 0)
+            if ((s.StateLow & 2) != 0)
             {
-                s.StateLow = 1;
-                s.YVelFrac = 0; s.YVelInt = 0;
+                if (s.T480 == 0) { EnemyBehaviors.KillSlot(s); return; }
+                EnemyBehaviors.IntegrateXNeg(s);
+                s.T480--;
             }
-            EnemyBehaviors.ApplyGravity(s, ctx.Player.GravityFrac);
-            EnemyBehaviors.IntegrateYSub(s);
-            if (ctx.Probe(s, 6, 2) >= 3)
+            else if (s.T480 != 0)
             {
-                EnemyBehaviors.SetAnim(s, 0x64);
-                s.Behavior = 0x05;
-                s.StateLow = 1;
+                EnemyBehaviors.IntegrateXPos(s);
+                s.T480--;
+            }
+            else if (s.T490 != 0) s.T490--;
+            else
+            {
+                s.StateLow++; s.XVelFrac = 0x80; s.XVelInt = 0; s.T480 = 0x3C;
             }
         }
 
-        private static void GrabberVerifier(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        /// <summary>$8E7A: the platform waits, sinks half a pixel per update and
+        /// respawns at the top of its page after crossing $E8.</summary>
+        private static void DescendingPlatform(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            // $9694 verifies the grabber hand chain; despawns when its parent dies
-            int hand = ctx.FindSlotWithBehavior(0x1B);
-            if (hand < 0) EnemyBehaviors.KillSlot(s);
+            if ((s.StateLow & 15) == 0)
+            {
+                s.StateLow++;
+                s.T480 = 0; s.T490 = 0x1E;
+                s.YVelInt = 0; s.YVelFrac = 0x80;
+            }
+            if (s.T480 == 0)
+            {
+                if (s.T490 == 0) s.T480++;
+                s.T490--;
+                return;
+            }
+            var player = ctx.Player;
+            if (EnemyBehaviors.DistY(ctx, s) < 0x19 && EnemyBehaviors.DistX(ctx, s) < 0x13)
+            {
+                if (player.ProbeFloor() >= 3) player.SnapFeetUpToRow();
+                else
+                {
+                    int fraction = player.YFrac + (player.State == 3 ? 0x80 : 0);
+                    player.YFrac = (byte)fraction;
+                    int y = player.Y + (fraction >> 8) + (player.State == 3 ? 0 : 1);
+                    if ((y & 0xFF) >= 0xF0) y += 0x10;
+                    player.Y = (ushort)y;
+                }
+            }
+            EnemyBehaviors.IntegrateYRideSlot(s);
+            if ((s.Y & 0xFF) < 0xE8) return;
+            if (player.State == 3) player.State = 0;
+            int slot = ctx.FindFreeSlot();                             // $8F3A before removing parent
+            if (slot >= 0)
+            {
+                var child = ctx.Objects.Slots[slot];
+                child.X = s.X;
+                child.Y = (ushort)((s.Y & 0xFF00) | 8);
+                EnemyBehaviors.SpawnInit(ctx, slot, 0x33);
+                child.Behavior = 0x68;
+                child.PlacementIndex = s.PlacementIndex;
+                child.BehaviorParam = 0x8E;
+                child.Health = 0;
+            }
+            EnemyBehaviors.KillSlot(s);
         }
 
-        private static void TowerRiser(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        private static void BonusBasket(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.IntegrateYSub(s); // $F55E rise through the tower
-            if (s.Y < 0x10) EnemyBehaviors.KillSlot(s);
+            if ((s.StateLow & 15) == 0)
+            {
+                if (ctx.Player.State == 0) { s.T4A0 = 0; s.StateLow++; }
+                return;
+            }
+            byte pressed = ctx.Player.PressedThisFrame;
+            if ((pressed & 2) != 0) { s.Direction = 1; EnemyBehaviors.ApplyFacing(s); }
+            if ((pressed & 1) != 0) { s.Direction = 2; EnemyBehaviors.ApplyFacing(s); }
+            s.X = (ushort)((s.X & 0xFF00) | (byte)ctx.Player.X);
         }
 
         private static void SwingerChild(ObjectSystem.Slot s, EnemyDispatcher ctx)
@@ -4192,12 +4487,12 @@ namespace Darkwing.Core
         {
             // $9836 LDA $04D0,X / AND #$0F / BNE $984E: on the frame that takes the slot from
             // $80 to $81 only the init pass runs and $984D RTS-es, so no body and no physics.
-            // ($984A JSR $B454 zeroes the $0600 collision window, which the port probes directly.)
             if ((s.StateLow & 0x0F) == 0)
             {
                 s.XVelFrac = 0x80;   // $983D LDA #$80 / $983F STA $0530,X  (frac: $F51B reads $0540.$0530)
                 s.XVelInt = 0x01;    // $9842 LDA #$01 / $9844 STA $0540,X  (integer) -> 1.502 px/frame
                 s.StateLow++;       // $9847 INC $04D0,X
+                if (ctx.Tiles is LevelTileMap map) map.ClearArenaEdges(); // $984A
                 return;             // $984D RTS
             }
             // $985B JSR $B36A — the boss hit-flash service ($ED/$EE/$EF globals). In pilot1 they
@@ -4380,14 +4675,14 @@ namespace Darkwing.Core
             }
         }
 
-        /// <summary>$998E init: speed 3.$E6, hop velocity 6.$8E up, $0480=$14, state→1.
-        /// The $99AA tail JSR $B454 (clears the $0600 collision window) is not ported here.</summary>
+        /// <summary>$998E init: speed 3.$E6, hop velocity 6.$8E up, $0480=$14, state→1.</summary>
         private static void WolfduckInit(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             s.XVelFrac = 0xE6; s.XVelInt = 3;
             s.YVelFrac = 0x8E; s.YVelInt = 6;
             s.T480 = 0x14;
             s.StateLow++;                                              // $99A7
+            if (ctx.Tiles is LevelTileMap map) map.ClearArenaEdges();  // $99AA
         }
 
         /// <summary>$99AE state 1 — stands still and waits. The $3B death cinematic is taken
@@ -4406,7 +4701,7 @@ namespace Darkwing.Core
             }
             if (s.AnimFrame == 8)                                      // $99E1
             {
-                ctx.Player.PendingScreenEffect = 0x8A;                 // $1A = $8A
+                ctx.Player.ChrLatch0 = 0x8A;                           // $1A, published by the next NMI
                 return;
             }
             if (s.AnimFrame != 0x0D) return;                           // $99EA
@@ -4433,11 +4728,10 @@ namespace Darkwing.Core
                 if (s.T480 == 0)
                 {
                     s.T480 = 0x15;                                     // $9A8A
-                    if ((ctx.Objects.Slots[15].X & 0xFF) == 0x28)
-                    {
-                        s.StateLow++;                                  // $9A96 $82→$83
-                        EnemyBehaviors.SetAnim(s, 0x67);               // $9A99
-                    }
+                    if ((ctx.Objects.Slots[15].X & 0xFF) != 0x28)
+                        return;                                        // $9A94 BNE $9AA1: no decrement
+                    s.StateLow++;                                      // $9A96 $82→$83
+                    EnemyBehaviors.SetAnim(s, 0x67);                   // $9A99
                 }
                 s.T480--;                                              // $9A9E
                 return;
@@ -4463,7 +4757,7 @@ namespace Darkwing.Core
             if (s.AnimNumber == 0x67)                                  // $9AB2
             {
                 if (s.AnimFrame != 0x0D) return;                       // $9ABB
-                ctx.Player.PendingScreenEffect = 0x8B;                 // $1A = $8B
+                ctx.Player.ChrLatch0 = 0x8B;                           // $9ABF STA $1A
                 EnemyBehaviors.SetAnim(s, 0x6A);                       // $9AC1
                 s.XVelFrac = 0x80; s.XVelInt = 2;                      // $9AC6-$9ACD
                 EnemyBehaviors.CutVelocity(s);                         // $9AD0 = $F5FC
@@ -4652,6 +4946,7 @@ namespace Darkwing.Core
         private static readonly byte[] LiquidatorT480 = { 0x00,0x01,0x00,0x00,0x00,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x00,0x00,0x00 }; // $9F7F
         private static readonly byte[] GeyserYVelInt = { 7, 8, 9, 7 };                                                                           // $A056
         private static readonly byte[] GeyserPeakY = { 0x28, 0x48, 0x38, 0x58, 0x78, 0x58, 0x38, 0x48 };                                       // $A0FA
+        internal static byte GeyserPeakAt(int roll) => GeyserPeakY[roll & 7];
 
         /// <summary>$9DA7 Liquidator: 5-state boss state machine ($9DBA jump table).
         /// State 0 ($9DC4): init $0530=0, $0540=1, $0480=$0F, StateLow=1.
@@ -4669,8 +4964,9 @@ namespace Darkwing.Core
             {
                 case 0: // $9DC4
                     s.XVelFrac = 0; s.XVelInt = 1;
-                    s.T480 = 0x0F;
                     s.StateLow++;
+                    if (ctx.Tiles is LevelTileMap map) map.ClearArenaEdges(); // $9DD1
+                    s.T480 = 0x0F;
                     return;
 
                 case 1: // $9DDA
@@ -4753,10 +5049,7 @@ namespace Darkwing.Core
                         s.BehaviorParam = 0x10;
                         s.StateLow++;
                     }
-                    else
-                    {
-                        s.T490--;
-                    }
+                    s.T490--;                                      // $9F0C also runs on the state change
                     return;
 
                 case 4: // $9F10
@@ -4852,7 +5145,7 @@ namespace Darkwing.Core
                     s.XVelInt = 3;
                     s.Health = 1;
                     int r = EnemyBehaviors.RngGeyserPeakRoll();          // $A0ED writes E4, not E5
-                    s.T4A0 = GeyserPeakY[r];
+                    s.T4A0 = GeyserPeakAt(r);
                     s.T490 = 0x14;
                     s.StateLow++;
                 }
@@ -4897,478 +5190,949 @@ namespace Darkwing.Core
             EnemyBehaviors.SpawnInit(ctx, y, 0x47);                    // $A126-$A128
         }
 
-        // ---- 2.4 Moliarty (mission 3) ----
+        // ---- Moliarty, bank 1 $A12C-$A5F6 ----
 
-        /// <summary>$A12C Moliarty: walks toward the lit flamethrower post (slots
-        /// $0C-$0E scan), douses it on landing (SFX $2C), jump arcs ($F2D7 vel $06)
-        /// between floors, throws behavior-1 bombs (anim $40, param $0A) on the
-        /// $0490/$0480 match.</summary>
+        private static readonly byte[] MoliartyPostX = { 0xE0, 0x88, 0x20 };
+        private static readonly byte[] MoliartyPostFloor = { 1, 0, 1 };
+
         private static void Moliarty(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.HitFlashShared(ctx, s);
+            HitFlash(ctx, s);
+            if (s.Behavior == 0x4F) return;
             TakeProjectileHit(ctx, s);
-            if (s.StateLow == 0)
+            var slots = ctx.Objects.Slots;
+            int phase = s.StateLow & 15;
+            switch (phase)
             {
-                s.T4BC = 1;
-                s.T4BD = 0x0E;
-                s.T4AC = 8;
-                s.StateLow = 1;
-                return;
+                case 0:
+                    if (ctx.Tiles is LevelTileMap tiles) tiles.ClearArenaEdges(oddPage: true);
+                    slots[12].T4B0 = 1; slots[13].T4B0 = 14; slots[12].T4A0 = 8;
+                    s.StateLow++;
+                    MoliartyWalkSpeed(s, false);
+                    return;
+                case 1:
+                    int target = ctx.FindLitFlamethrower();
+                    if (target >= 0) { slots[14].T4A0 = (byte)target; s.StateLow = 0x88; }
+                    bool right = (s.Direction & 1) != 0;
+                    if (right) EnemyBehaviors.IntegrateXPos(s); else EnemyBehaviors.IntegrateXNeg(s);
+                    bool turn = right ? (byte)s.X >= 0xF0 : (byte)s.X < 0x18;
+                    if (turn) { s.Direction ^= 3; EnemyBehaviors.ApplyFacing(s); }
+                    if (s.T4A0 == 0)
+                    {
+                        byte playerY = (byte)ctx.Player.Y;
+                        s.T490 = playerY == 0xB4 ? (byte)0 : playerY == 0x44 ? (byte)1 : (byte)2;
+                        if (s.T490 == s.T480)
+                        {
+                            EnemyBehaviors.FacePlayerApply(ctx, s);
+                            MoliartyBomb(s, ctx);
+                            MoliartyChangeFloor(s, (byte)s.Y >= 0x80, false);
+                        }
+                    }
+                    if (turn) s.T4A0 = 0;
+                    return;
+                case 2:
+                case 4:
+                    if (s.YVelInt >= 0) { EnemyBehaviors.ApplyYVelocityDecay(s, ctx.Player.GravityFrac); return; }
+                    if (!EnemyBehaviors.FallAndLand(ctx, s, 6, 2)) return;
+                    s.T480++;
+                    break;
+                case 3:
+                case 5:
+                    int velocity = ((byte)s.YVelInt << 8) + s.YVelFrac + 0x40;
+                    s.YVelFrac = (byte)velocity; s.YVelInt = (sbyte)(velocity >> 8);
+                    bool checkFloor = (byte)s.Y >= 0x80;
+                    EnemyBehaviors.IntegrateYRideSlot(s);
+                    if (!checkFloor) return;
+                    byte floor = EnemyBehaviors.Probe(ctx, s, 6, 2);
+                    if (floor >= 3) EnemyBehaviors.SnapToFloor(ctx, s);
+                    if (floor == 0) return;
+                    s.T480--;
+                    break;
+                case 6:
+                case 8:
+                    int post = slots[14].T4A0 - 12;
+                    if (phase == 8 && s.T480 != MoliartyPostFloor[post])
+                    {
+                        MoliartyChangeFloor(s, MoliartyPostFloor[post] != 0, true);
+                        return;
+                    }
+                    byte targetX = MoliartyPostX[post];
+                    if ((byte)s.X != targetX && (byte)s.X != targetX - 1)
+                    {
+                        if (phase == 8)
+                        {
+                            s.StateLow = 0x86;
+                            MoliartyWalkSpeed(s, true);
+                            EnemyBehaviors.SetAnim(s, 0x4A);
+                            return;
+                        }
+                        s.Direction = (byte)((byte)s.X < targetX ? 1 : 2);
+                        EnemyBehaviors.ApplyFacing(s);
+                        if (s.Direction == 1) EnemyBehaviors.IntegrateXPos(s); else EnemyBehaviors.IntegrateXNeg(s);
+                        return;
+                    }
+                    s.StateLow = 0x87; s.T4B0 = 0x78;
+                    EnemyBehaviors.SetAnim(s, 0x4B);
+                    if (phase == 6)
+                    {
+                        s.Direction = (byte)(post == 2 ? 1 : 2);
+                        EnemyBehaviors.ApplyFacing(s);
+                    }
+                    return;
+                case 7:
+                    if (--s.T4B0 != 0)
+                    {
+                        if (s.T4B0 is 0x28 or 0x50 or 0x77) ctx.Sfx?.Invoke(0x39);
+                        return;
+                    }
+                    s.YVelFrac = 0; s.YVelInt = 4; s.StateLow = 0x89;
+                    EnemyBehaviors.SetAnim(s, 0x49);
+                    return;
+                case 9:
+                    EnemyBehaviors.SetAnim(s, 0x49);
+                    EnemyBehaviors.FallAndLand(ctx, s, 6, 2);
+                    if (ctx.ProbeResult == 0)
+                    {
+                        if (s.YVelInt is 0 or -1) EnemyBehaviors.SetAnim(s, 0x55);
+                        if (s.YVelInt != 0) return;
+                        var postSlot = slots[slots[14].T4A0];
+                        if (postSlot.T480 == 0) return;
+                        postSlot.T480 = 0; postSlot.Health = 0x0D; postSlot.StateLow--;
+                        EnemyBehaviors.SetAnim(postSlot, 0x56);
+                        ctx.Sfx?.Invoke(0x2C);
+                        return;
+                    }
+                    EnemyBehaviors.FacePlayerApply(ctx, s);
+                    break;
+                default: return;
             }
-            int target = ctx.FindLitFlamethrower();
-            if (s.T490 == s.T480) // $A1AC bomb cadence
-            {
-                int y = ctx.FindFreeSlot();
-                if (y >= 0)
-                {
-                    var t = ctx.Objects.Slots[y];
-                    t.X = s.X; t.Y = s.Y;
-                    EnemyBehaviors.SpawnInit(ctx, y, 0x40);
-                    t.Behavior = 0x01;
-                    t.BehaviorParam = 0x0A;
-                    t.Direction = 1;
-                }
-                ctx.Sfx?.Invoke(0x39);
-            }
-            if (target >= 0)
-            {
-                var f = ctx.Objects.Slots[target];
-                int dx = (short)(f.X - s.X);
-                if (Math.Abs(dx) > 4)
-                {
-                    if (dx > 0) ctx.WalkRight(s, 0, 2); else ctx.WalkLeft(s, 3, 2);
-                }
-                else if (s.Y >= f.Y)
-                {
-                    s.YVelFrac = 0; s.YVelInt = 6; // jump arc $F2D7 vel $06
-                    ctx.FallLand(s, 6, 2);
-                    // douse the post ($A33E)
-                    f.T480 = 0;
-                    f.Health = 0x0D;
-                    EnemyBehaviors.SetAnim(f, 0x56);
-                    ctx.Sfx?.Invoke(0x2C);
-                }
-            }
+            bool approachPost = phase is 4 or 5;
+            s.StateLow = (byte)(approachPost ? 0x86 : 0x81);
+            MoliartyWalkSpeed(s, approachPost);
+            EnemyBehaviors.SetAnim(s, 0x4A);
+            if (!approachPost) s.T4A0 = 1;
         }
 
-        /// <summary>$A4BD/$A4B3 flamethrowers: round-robin charge ($04BC, 100-frame
-        /// period); shoots an 8-dir flame (anim $4D, behavior $0B, param $13, sector
-        /// velocities, SFX $29). HP 13/9 from the type table; destroyed at HP < $0A
-        /// ($A503: anim 0, $0480=1, HP=$80).</summary>
+        private static void MoliartyWalkSpeed(ObjectSystem.Slot s, bool approachPost)
+        {
+            s.XVelFrac = (byte)(approachPost ? 0 : 0x80);
+            s.XVelInt = (byte)(approachPost ? 2 : 1);
+            s.YVelFrac = 0; s.YVelInt = 0;
+        }
+
+        private static void MoliartyChangeFloor(ObjectSystem.Slot s, bool up, bool approachPost)
+        {
+            s.StateLow = (byte)((approachPost ? 0x84 : 0x82) + (up ? 0 : 1));
+            if (up) { s.XVelFrac = s.XVelInt = s.YVelFrac = 0; s.YVelInt = 8; }
+            else EnemyBehaviors.CutVelocity(s);
+            EnemyBehaviors.SetAnim(s, 0x49);
+        }
+
+        private static void MoliartyBomb(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            int index = ctx.FindFreeSlot();
+            if (index < 0) return;
+            var bomb = ctx.Objects.Slots[index];
+            bomb.Direction = s.Direction;
+            bomb.X = (ushort)(s.X + ((s.Direction & 2) == 0 ? 16 : -16)); bomb.Y = s.Y;
+            EnemyBehaviors.SpawnInit(ctx, index, 0x40);
+            bomb.Behavior = 1; bomb.BehaviorParam = 0x0A;
+            bomb.XVelFrac = 0; bomb.XVelInt = 3;
+        }
+
         private static void FlameThrower(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.T480 == 1) return; // destroyed ($A503 latch)
-            if (s.Health < 0x0A)
+            if (DefeatTimer != 0) return;
+            var slots = ctx.Objects.Slots;
+            if (s.Behavior == 0x4E) // $A4B3 is the single round-robin clock for all three posts
             {
-                EnemyBehaviors.SetAnim(s, 0);
-                s.T480 = 1;
-                s.Health = 0x80;
-                return;
+                var timer = slots[12];
+                var selector = slots[13];
+                slots[14].T4B0 = (byte)Array.IndexOf(slots, s);
+                if (selector.T4B0 != 0 && --timer.T4B0 == 0)
+                {
+                    if (++selector.T4B0 == 15) selector.T4B0 = 12;
+                    var shooter = slots[selector.T4B0];
+                    if (shooter.T480 == 0) MoliartyFlame(shooter, ctx);
+                    timer.T4B0 = 100;
+                }
             }
-            s.T4BC++;
-            if (s.T4BC < 100) return;
-            s.T4BC = 0;
-            int sector = EnemyBehaviors.SectorToPlayer(ctx, s) & 0x0F;
-            int y = ctx.FindFreeSlot();
-            if (y < 0) return;
-            var t = ctx.Objects.Slots[y];
-            t.X = s.X; t.Y = s.Y;
-            EnemyBehaviors.SpawnInit(ctx, y, 0x4D);
-            t.Behavior = 0x0B;
-            t.BehaviorParam = 0x13;
-            t.XVelFrac = EnemyBehaviors.AimFracShared(sector);
-            t.XVelInt = EnemyBehaviors.AimIntShared(sector);
-            t.YVelFrac = EnemyBehaviors.AimYFracShared(sector);
-            t.YVelInt = EnemyBehaviors.AimYIntShared(sector);
-            t.Direction = EnemyBehaviors.DirToSector(ctx, s);
+            switch (s.StateLow & 15)
+            {
+                case 0:
+                    if (s != slots[13]) { s.Health = 0x0D; s.StateLow++; return; }
+                    s.Direction = 1;
+                    EnemyBehaviors.ApplyFacing(s);
+                    break;
+                case 1:
+                    if ((sbyte)(s.Health - 10) >= 0) return;
+                    break;
+                default: return;
+            }
+            EnemyBehaviors.SetAnim(s, 0);
+            s.T480 = 1; s.Health = 0x80; s.StateLow = 0x82;
+        }
+
+        // $A5B7/$A5C7, a quarter turn apart from $A5D7/$A5E7.
+        private static readonly ushort[] MoliartyFlameSpeed = { 0,0x0080,0x0100,0x014C,0x0180,0x014C,0x0100,0x0080 };
+
+        private static void MoliartyFlame(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            int index = ctx.FindFreeSlot();
+            if (index < 0) return;
             ctx.Sfx?.Invoke(0x29);
+            var shot = ctx.Objects.Slots[index];
+            shot.X = s.X; shot.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y + 12));
+            EnemyBehaviors.SpawnInit(ctx, index, 0x4D);
+            shot.Behavior = 0x0B; shot.BehaviorParam = 0x13;
+            int sector = EnemyBehaviors.SectorTable[EnemyBehaviors.SectorToPlayer(ctx, shot)];
+            ushort vx = MoliartyFlameSpeed[sector & 7], vy = MoliartyFlameSpeed[(sector + 4) & 7];
+            shot.XVelFrac = (byte)vx; shot.XVelInt = (byte)(vx >> 8);
+            shot.YVelFrac = (byte)vy; shot.YVelInt = (sbyte)(vy >> 8);
+            shot.Direction = EnemyBehaviors.DirToSector(ctx, shot);
         }
 
         // ---- 2.5 Bushroot (mission 4) ----
 
-        /// <summary>$A5F7 Bushroot: hit check sets $04B0=1 (unless $04A0 == 2); hop
-        /// loop (anim $50, counter from 8, $F2D7 vel $56); on hops $0490 ∈ {6,4,2}
-        /// → 50% ceiling hop (rise above the ceiling table, probe up; head-bonk →
-        /// fall, DEC $04A0); at $04A0 == 2 → anim $51 + drop vines ($048E=$88,
-        /// $042E=$52), then back to hopping.</summary>
+        // Bank 1 $A5F7. $04AE is the neighboring shooter's scratch byte, shared by both slots.
         private static void Bushroot(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.HitFlashShared(ctx, s);
+            HitFlash(ctx, s);
+            if (s.Behavior == 0x4F) { s.T4B0 = 0xFF; return; }
             if (TakeProjectileHit(ctx, s) && s.T4A0 != 2) s.T4B0 = 1;
-            if (s.T4B0 != 0) { s.T4B0--; return; }
-            if (s.StateLow == 0)
+            if (s.T4B0 == 0xFF) return;
+            if (s.T480 != 0 && s.T4B0 != 0)
             {
-                s.T4AE = 8;
-                s.StateLow = 1;
+                s.StateLow = 0x84;
+                SetBushrootSpeed(s, 0, 6, 0x80);
+                EnemyBehaviors.SetAnim(s, 0x50);
             }
-            int sx = (short)(s.X - ctx.Player.ScrollX);
-            if (sx >= 0xF0) s.Direction = 2;
-            else if (sx <= 0x10) s.Direction = 1;
-            if (s.StateLow == 2)
+            var plant = ctx.Objects.Slots[14];
+            switch (s.StateLow & 15)
             {
-                // ceiling hop ($A6BB/$A6E1): rise until above the ceiling table
-                s.YVelFrac += 0x40;
-                EnemyBehaviors.IntegrateYSub(s);
-                if (s.Y < BushrootCeiling(s.T4A0))
-                {
-                    s.YVelFrac = 0; s.YVelInt = 0;
-                    if (ctx.Probe(s, 0x56, 1) >= 3)
-                    {
-                        s.YVelInt = -1;
-                        s.T4A0--;
-                        s.StateLow = 1;
-                    }
-                }
-                if (s.T4A0 == 2)
-                {
-                    s.StateLow = 3;
-                    s.T4B0 = 0x80;
-                    EnemyBehaviors.SetAnim(s, 0x51);
-                    ctx.Player.PendingScreenEffect = 0x88; // $048E = $88 (drop vines)
-                    ctx.Player.PendingSpawnType = 0x52;     // $042E = $52
+                case 0: // $A617
+                    s.StateLow++;
+                    if (ctx.Tiles is LevelTileMap tiles) tiles.ClearArenaEdges();
+                    SetBushrootSpeed(s, 1, 4, 0);
+                    s.T490 = 7;
                     return;
-                }
-                return;
+                case 1: // $A626
+                    if (DefeatTimer != 0)
+                    {
+                        if (DefeatTimer == 1)
+                        {
+                            ctx.RestorePlayerIdle();
+                            EnemyBehaviors.SetAnim(s, BossFightAnims[ctx.Player.AreaId]);
+                        }
+                        ctx.Player.IntroHoldFlag = --DefeatTimer;
+                        return;
+                    }
+                    EnemyBehaviors.SetAnim(s, 0x50);
+                    if ((sbyte)--plant.T4A0 >= 0) { EnemyBehaviors.SetAnim(s, 0x4F); return; }
+                    s.T480 = 0;
+                    if (BushrootLanded(s, ctx))
+                    {
+                        if (--s.T490 == 0) { s.T490 = 8; return; }
+                        plant.T4A0 = 8;
+                        SetBushrootSpeed(s, 1, 4, 0);
+                        if (s.T490 is 6 or 4 or 2)
+                        {
+                            if ((EnemyBehaviors.RngBushroot(s.T490) & 1) == 0) return;
+                            if (s.T4A0 == 0)
+                            {
+                                s.StateLow++;
+                                SetBushrootSpeed(s, 0, 6, 0x80);
+                            }
+                            else
+                            {
+                                s.StateLow += 2;
+                                SetBushrootSpeed(s, 0, 0, 0);
+                            }
+                        }
+                        else
+                        {
+                            s.T480 = 0x80;
+                            EnemyBehaviors.SetAnim(s, 0x4F);
+                        }
+                        return;
+                    }
+                    if ((s.Direction & 1) != 0)
+                    {
+                        EnemyBehaviors.IntegrateXPos(s);
+                        if ((byte)s.X < 0xF0) return;
+                    }
+                    else
+                    {
+                        EnemyBehaviors.IntegrateXNeg(s);
+                        if ((byte)s.X >= 0x10) return;
+                    }
+                    s.Direction ^= 3;
+                    EnemyBehaviors.ApplyFacing(s);
+                    return;
+                case 2: // $A6BB
+                    s.T480 = 0;
+                    if (!BushrootLanded(s, ctx)) return;
+                    s.T4A0++; s.StateLow--;
+                    SetBushrootSpeed(s, 1, 4, 0);
+                    s.T480 = 0x80;
+                    return;
+                case 3: // $A6E1
+                    s.T480 = 0;
+                    int velocity = s.YVelFrac + 0x40;
+                    s.YVelFrac = (byte)velocity;
+                    s.YVelInt += (sbyte)(velocity >> 8);
+                    int height = s.T4A0 == 2 ? 0x50 : s.T4A0 == 1 ? 0xA0 : 0;
+                    bool probe = (byte)s.Y >= height;
+                    EnemyBehaviors.IntegrateYRideSlot(s);
+                    if (!probe) return;
+                    int tile = ctx.Probe(s, 0x56, 2);
+                    if (tile == 0) return;
+                    if (tile >= 3) EnemyBehaviors.SnapToFloor(ctx, s);
+                    s.StateLow -= 2; s.T4A0--;
+                    SetBushrootSpeed(s, 1, 4, 0);
+                    s.T480 = 0x80;
+                    return;
+                case 4: // $A72D
+                    s.T480 = 0;
+                    if (!BushrootLanded(s, ctx)) return;
+                    if (++s.T4A0 != 2) { s.T480 = 0x80; return; }
+                    s.StateLow++; s.T4B0 = 0x80;
+                    EnemyBehaviors.SetAnim(s, 0x51);
+                    SetBushrootSpeed(s, 0, 0, 0);
+                    plant.T480 = 0x88;
+                    EnemyBehaviors.SetAnim(plant, 0x52);
+                    return;
+                case 5: // $A777
+                    if (--s.T4B0 != 0) return;
+                    s.StateLow++;
+                    EnemyBehaviors.SetAnim(s, 0x50);
+                    return;
+                case 6: // $A785
+                    s.StateLow = 0x83;
+                    SetBushrootSpeed(s, 0, 0, 0);
+                    s.T4B0 = 0;
+                    return;
             }
-            if (s.StateLow == 3)
-            {
-                if (--s.T4B0 == 0) { s.StateLow = 1; s.T4AE = 8; }
-                return;
-            }
-            // hop loop ($A630)
-            EnemyBehaviors.SetAnim(s, 0x50);
-            if (s.T4AE == 0) s.T4AE = 8;
-            s.T4AE--;
-            if (s.T4AE is 6 or 4 or 2)
-            {
-                int roll = EnemyBehaviors.RngBushroot(s.T4AE) & 3; // E5 += E4 - $0490
-                if (new byte[] { 0, 1, 0, 1 }[roll] != 0) s.StateLow = 2;
-            }
-            s.YVelInt = 0x56;
-            ctx.FallLand(s, 0x56, 2);
-            if ((s.Direction & 1) != 0) ctx.WalkRight(s, 0, 2); else ctx.WalkLeft(s, 3, 2);
         }
 
-        private static int BushrootCeiling(int phase) => phase switch { 0 => 0x38, 1 => 0x48, _ => 0x58 };
+        private static bool BushrootLanded(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            if (s.YVelInt < 0) return ctx.FallLand(s, 0x56, 2);
+            EnemyBehaviors.ApplyYVelocityDecay(s, ctx.Player.GravityFrac);
+            return false;
+        }
 
-        /// <summary>$A846 teleport shooter: every $0480 expiry ($6F/$41/$15 re-arm)
-        /// spawns a flyer (anim $4E, behavior $0B, param $0A, SFX $3A) aimed by the
-        /// sector tables; otherwise teleports via the RNG wait/position tables.</summary>
+        private static void SetBushrootSpeed(ObjectSystem.Slot s, byte x, sbyte y, byte yFraction)
+        {
+            s.XVelInt = x; s.XVelFrac = 0;
+            s.YVelInt = y; s.YVelFrac = yFraction;
+        }
+
+        // $A846. The plant relocates while idle and fires on three ticks of the boss's $88 countdown.
         private static void TeleportShooter(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             if (s.T480 == 0)
             {
-                int y = ctx.FindFreeSlot();
-                if (y >= 0)
-                {
-                    var t = ctx.Objects.Slots[y];
-                    t.X = s.X; t.Y = s.Y;
-                    EnemyBehaviors.SpawnInit(ctx, y, 0x4E);
-                    t.Behavior = 0x0B;
-                    t.BehaviorParam = 0x0A;
-                    t.Direction = EnemyBehaviors.DirToSector(ctx, s);
-                }
-                ctx.Sfx?.Invoke(0x3A);
-                s.T480 = s.T480 switch { 0x6F => 0x41, 0x41 => 0x15, _ => 0x6F };
+                EnemyBehaviors.SetAnim(s, 0);
+                int index = EnemyBehaviors.RngE5Mask15(true) & 3; // $8810 CPY #$47, $A90B repeats 0..3
+                s.T4B0 = (byte)index;
+                s.Direction = index < 2 ? (byte)1 : (byte)2;
+                EnemyBehaviors.ApplyFacing(s);
+                s.X = (ushort)((s.X & 0xFF00) | (index < 2 ? 0x20 : 0xE0));
+                s.Y = (ushort)((s.Y & 0xFF00) | ((index & 1) == 0 ? 0x50 : 0x98));
                 return;
             }
+            byte timer = s.T480--;
+            if (timer is not (0x6F or 0x41 or 0x15)) return;
+            int slot = ctx.FindFreeSlot();
+            if (slot < 0) return;
+            ctx.Sfx?.Invoke(0x3A);
+            var shot = ctx.Objects.Slots[slot];
+            shot.X = (ushort)(s.X + ((s.Direction & 2) != 0 ? -20 : 20));
+            shot.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y + 6));
+            EnemyBehaviors.SpawnInit(ctx, slot, 0x4E);
+            shot.Behavior = 0x0B; shot.BehaviorParam = 0x0A;
+            int sector = EnemyBehaviors.SectorTable[EnemyBehaviors.SectorToPlayer(ctx, shot) & 31];
+            shot.XVelFrac = EnemyBehaviors.AimFracShared(sector);
+            shot.XVelInt = EnemyBehaviors.AimIntShared(sector);
+            shot.YVelFrac = EnemyBehaviors.AimYFracShared(sector);
+            shot.YVelInt = EnemyBehaviors.AimYIntShared(sector);
+            shot.Direction = EnemyBehaviors.DirToSector(ctx, shot);
+        }
+
+        // $94E2-$960D. A cape deflection turns a moving target into a falling prize.
+        private static void BonusTarget(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            var basket = ctx.Objects.Slots[15];
+            int phase = s.StateLow & 15;
+            if (phase == 2)
+            {
+                EnemyBehaviors.IntegrateYRideSlot(s);
+                if ((byte)s.Y == 0xE8) { RemoveBonusTarget(s, basket); return; }
+                s.T490 = (byte)ctx.Player.Y;
+                if (Math.Abs((byte)(basket.Y + 0x10) - (byte)s.Y) >= 8) return;
+                s.T480 = (byte)ctx.Player.X;
+                int offset = (basket.Direction & 1) != 0 ? -12 : 12;
+                int catchX = (ctx.Player.X & 0xFF00) | (byte)(basket.X + offset);
+                if ((Math.Abs((short)(catchX - s.X)) & 255) >= 0x18) return;
+                basket.T4A0--;
+                s.Behavior = (byte)(s.AnimNumber is 0x1C or 0x1D or 0x1E ? 0x3F : 0x31);
+                return;
+            }
+            if (phase != 0)
+            {
+                EnemyBehaviors.ApplyYVelocityDecay(s, ctx.Player.GravityFrac);
+                if ((sbyte)((byte)s.Y - s.T4B0) >= 0)
+                {
+                    s.YVelInt = 1; s.XVelFrac = s.XVelInt = s.YVelFrac = 0;
+                    s.StateLow++;
+                    return;
+                }
+            }
+            else s.T4B0 = 0;
+            bool right = (s.Direction & 1) != 0;
+            if (right) EnemyBehaviors.IntegrateXPos(s);
+            else EnemyBehaviors.IntegrateXNeg(s);
+            if (phase != 0) return;
+            if ((byte)s.X == (right ? 0xF8 : 0x08)) { RemoveBonusTarget(s, basket); return; }
+            s.T490 = s.Direction;
+            if (ctx.Objects.Slots[0].AnimNumber != 0x0D || !ctx.TouchTest(s)) return;
+            s.T4B0 = s.XVelFrac = (byte)s.Y;
+            s.YVelFrac = 0x6E; s.YVelInt = 1;
+            s.Direction ^= 3;
+            int free = ctx.FindFreeSlot();
+            if (free >= 0)
+            {
+                var puff = ctx.Objects.Slots[free];
+                puff.X = s.X; puff.Y = s.Y;
+                puff.BehaviorParam = puff.XVelInt = puff.XVelFrac = puff.YVelFrac = puff.Behavior = 0;
+                puff.YVelInt = 0;
+                EnemyBehaviors.SpawnInit(ctx, free, 0x14);
+            }
+            s.StateLow++;
+            // $960E ADC/SBC: the outgoing carry from $FA4C is still live.
+            int sum = EnemyBehaviors.RngE4 + EnemyBehaviors.RngE5 + (free < 0 ? 1 : 0);
+            EnemyBehaviors.RngE4 = (byte)(sum - EnemyBehaviors.RngE6 - (sum < 256 ? 1 : 0));
+            byte roll = EnemyBehaviors.RngE6 = (byte)(EnemyBehaviors.RngE4 ^ EnemyBehaviors.RngE7);
+            s.T480 = (byte)(roll < 0x34 ? 0 : roll < 0x60 ? 1 : roll < 0x80 ? 2 :
+                            roll < 0x9A ? 3 : roll < 0x9E ? 4 : 5);
+            if (roll >= 0xC4) RemoveBonusTarget(s, basket);
+            else s.AnimNumber = ArenaByte(ctx, 0x9654, s.T480);
+        }
+
+        private static void RemoveBonusTarget(ObjectSystem.Slot s, ObjectSystem.Slot basket)
+        {
+            basket.T4A0--;
+            EnemyBehaviors.KillSlot(s);
+        }
+
+        // Bank 1 $9350. The timer is displayed directly from the slot-5 part table.
+        private static void BonusController(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            if ((s.StateLow & 15) == 0)
+            {
+                s.T4A0 = 0;
+                if (ctx.Tiles is LevelTileMap map) map.ClearArenaEdges(ctx.Player.WorldId == 2);
+                s.T480 = s.T490 = 60;
+                s.StateLow++;
+            }
+            if (s.T490 == 0)
+            {
+                s.T490 = 60;
+                SpawnBonusItem(ctx);
+            }
+            s.T490--;
+            if (s.T480 == 0)
+            {
+                s.T480 = 60;
+                byte[] hud = ctx.Player.BonusHudParts;
+                if ((s.StateLow & 2) == 0)
+                {
+                    if (s.T4A0 != 0)
+                    {
+                        ctx.Player.PendingEvent = ctx.Player.BonusReturnSection;
+                        ctx.Player.PendingMissionFlag = 0;
+                        return;
+                    }
+                    hud[12] = 0x79;
+                    if (--hud[10] == 0x70) s.T4A0++;
+                    s.StateLow++;
+                    return; // $93BB skips the decrement on the borrow
+                }
+                if (--hud[12] == 0x70) s.StateLow--;
+            }
             s.T480--;
-            int r = EnemyBehaviors.RngE5Mask15();
-            if ((r & 0x0F) < 4) return;
-            s.X = new ushort[] { 0x20, 0xE0, 0x50, 0x98 }[r & 3];
         }
 
-        /// <summary>$933D (bank 1) orb spawner: |dx| < $18 and |dy| < $10 arms $9E;
-        /// volleys E4 += E5 EOR X → mask 7 → table {00,01,02,03,04,05,01,04} (no
-        /// repeat), spawns from 6 fixed points, child anim $3D behavior $5D param
-        /// $10, max 5 alive ($04AF).</summary>
-        private static void OrbSpawner(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        private static void SpawnBonusItem(EnemyDispatcher ctx)
         {
-            if (Math.Abs((short)(ctx.Player.X - s.X)) >= 0x18 ||
-                Math.Abs((short)(ctx.Player.Y - s.Y)) >= 0x10) return;
-            ctx.Player.PendingScreenEffect = 0xFF; // $9E = $FF
-            if (s.T480 != 0) { s.T480--; return; }
-            if (ctx.CountBehavior(0x5D) >= 5) return;
-            int i = EnemyBehaviors.RngOrbVolley(s.X) & 7;
-            i = new byte[] { 0x00,0x01,0x02,0x03,0x04,0x05,0x01,0x04 }[i];
-            int sx = i < 3 ? 0x18 : 0xE8;
-            int sy = 0x28 + (i % 3) * 0x30;
-            int y = ctx.FindFreeSlot();
-            if (y < 0) return;
-            var t = ctx.Objects.Slots[y];
-            t.X = (ushort)(ctx.Player.ScrollX + sx);
-            t.Y = (ushort)sy;
-            EnemyBehaviors.SpawnInit(ctx, y, 0x3D);
-            t.Behavior = 0x5D;
-            t.BehaviorParam = 0x10;
-            s.T480 = 0x10;
-        }
-
-        /// <summary>$94E2 orb child: homes toward the player.</summary>
-        private static void OrbChild(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            s.Direction = EnemyBehaviors.DirToSector(ctx, s);
-            EnemyBehaviors.Dispatch(0, s, 0x0B, ctx);
-        }
-
-        /// <summary>$9350 orb-spawner core (forest): pulses between two points.</summary>
-        private static void OrbCore(ObjectSystem.Slot s, EnemyDispatcher ctx)
-        {
-            if (s.T480 == 0) { s.T480 = 0x20; s.Direction ^= 3; }
-            s.T480--;
-            EnemyBehaviors.Dispatch(0, s, 0x0B, ctx);
+            var basket = ctx.Objects.Slots[15];
+            bool falling = ctx.Player.PendingMissionFlag == 0xFF;
+            int position = 0;
+            if (!falling)
+            {
+                if (basket.T4A0 == 5) return;
+                int roll = EnemyBehaviors.RngOrbVolley(ctx.Player.X, basket.T4A0 > 5) & 7;
+                position = ArenaByte(ctx, 0x946E, roll);
+                if (position == basket.T490)
+                    position = ArenaByte(ctx, 0x946E, roll + 1 < 6 ? roll + 1 : 0);
+                basket.T490 = (byte)position;
+            }
+            int index = ctx.FindFreeSlot();
+            if (index < 0) return;
+            var item = ctx.Objects.Slots[index];
+            if (falling) // $93D6-$941F
+            {
+                EnemyBehaviors.SpawnInit(ctx, index, 0x38);
+                EnemyBehaviors.RngE5 += EnemyBehaviors.RngE6;
+                item.X = (ushort)((ctx.Player.X & 0xFF00) | ArenaByte(ctx, 0x9420, EnemyBehaviors.RngE5 & 31));
+                item.Y = (ushort)(ctx.Player.Y & 0xFF00);
+                item.YVelFrac = item.Health = 0; // $93F3/$93F6, even when reusing a former enemy slot
+                item.YVelInt = 1;
+                item.Direction = 4;
+                item.Behavior = 0x0B;
+                item.BehaviorParam = 0x50;
+            }
+            else // $9476-$94D5 uses $FA6C, retaining the reused slot's flags
+            {
+                EnemyBehaviors.SetAnim(item, 0x3D);
+                item.Active = true;
+                item.StateLow = 0x80;
+                item.Behavior = 0x5D;
+                item.BehaviorParam = 0x10;
+                byte x = ArenaByte(ctx, 0x94D6, position);
+                item.X = (ushort)((basket.X & 0xFF00) | x);
+                item.Y = (ushort)((basket.Y & 0xFF00) | ArenaByte(ctx, 0x94DC, position));
+                item.XVelFrac = 0; item.XVelInt = 1;
+                item.Direction = (byte)(x == 0xE8 ? 2 : 1);
+                basket.T4A0++;
+            }
         }
 
         // ---- 2.6 Megavolt (mission 5) ----
 
-        /// <summary>$A977 Megavolt: init ($0490=$1E); walk between X $F0/$10 (speed
-        /// 3); at X = $DC/$24 → jump ($0550=$8E/$0560=6); rise ($F5C9); fall + floor
-        /// probe → snap + E6 += E7 mask $0F picks attack (SFX $3B) anim $58/$5A;
-        /// attack: $0490=$1E, RNG pattern A (anim $5C) or B (anim $5B), SFX $3C.</summary>
+        // Bank 1 $A977-$AC8F. $3B and the intro animation reset are shared by Dispatch.
         private static void Megavolt(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.HitFlashShared(ctx, s);
-            if (s.StateLow == 0)
+            int phase = s.StateLow & 15;
+            if (phase == 0)
             {
-                s.T490 = 0x1E;
-                s.StateLow = 1;
+                s.XVelFrac = 0; s.XVelInt = 1;
+                s.StateLow++; s.T490 = 0x1E;
+                if (ctx.Tiles is LevelTileMap map) map.ClearArenaEdges();
                 return;
             }
-            switch (s.StateLow)
+            HitFlash(ctx, s);
+            if (s.Behavior == 0x4F) return;
+            bool missed = !TakeProjectileHit(ctx, s); // $B3F4/$B3F6 supplies carry to $AAB7
+            switch (phase)
             {
-                case 1: // walk
-                {
-                    if ((s.Direction & 1) != 0) ctx.WalkRight(s, 0, 2); else ctx.WalkLeft(s, 3, 2);
-                    int sx = (short)(s.X - ctx.Player.ScrollX);
-                    if (sx >= 0xDC || sx <= 0x24)
+                case 1:
+                    if (s.AnimFrame == 9 && s.AnimTimer == 2)
                     {
-                        s.StateLow = 2;
+                        EnemyBehaviors.SetAnim(s, 0x59);
+                        s.StateLow++;
+                    }
+                    break;
+                case 2:
+                    MegavoltPatrol(s);
+                    if ((byte)s.X is 0xDC or 0x24)
+                    {
+                        s.StateLow++;
+                        EnemyBehaviors.FacePlayerApply(ctx, s);
                         EnemyBehaviors.SetAnim(s, 0x58);
                         s.YVelFrac = 0x8E; s.YVelInt = 6;
                     }
                     break;
-                }
-                case 2: // rise + fall ($AA3E)
-                {
-                    EnemyBehaviors.MoveY(s); // $F5C9
-                    if (s.YVelInt < 0)
-                    {
-                        bool landed = ctx.FallLand(s, 0x56, 2);
-                        if (landed)
-                        {
-                            // $AA58 JSR $AA69 runs right after JSR $EDD2, so the roll carry is
-                            // EDD2's exit: C=1 when Ylo >= point-nibble (no borrow), else the
-                            // $0520,X SBC #$01 borrow (C=0 only from a zero page byte).
-                            int n = ctx.ProbePointY & 0x0F;
-                            bool rollCarry = (s.Y & 0xFF) >= n || (s.Y >> 8) >= 1;
-                            int i = EnemyBehaviors.RngE7PlusE6(rollCarry) & 0x0F;
-                            bool attack = new byte[] { 0,0xFF,0,0xFF,0,0xFF,0,0xFF,0,0xFF,0,0xFF,0,0xFF,0,0xFF }[i] != 0;
-                            if (attack) ctx.Sfx?.Invoke(0x3B);
-                            EnemyBehaviors.SetAnim(s, (byte)(attack ? 0x5A : 0x58));
-                            s.StateLow = 3;
-                            s.T490 = 0x1E;
-                        }
-                    }
+                case 3:
+                    if (!MegavoltJumpLands(s, ctx, out bool carry)) return;
+                    bool attack = (EnemyBehaviors.RngE7PlusE6(carry) & 1) != 0;
+                    s.T4A0 = (byte)(attack ? 0xFF : 0);
+                    if (attack) ctx.Sfx?.Invoke(0x3B);
+                    EnemyBehaviors.SetAnim(s, (byte)(attack ? 0x5A : 0x58));
+                    s.YVelFrac = 0x8E; s.YVelInt = 6;
+                    s.StateLow++;
                     break;
-                }
-                case 3: // attack phase ($AAA6)
-                {
-                    if (s.T490 == 0)
+                case 4:
+                case 5:
+                    if (phase == 5 || s.T4A0 == 0)
                     {
-                        int r = EnemyBehaviors.RngE5Mask15() & 3;
-                        s.T4A0 = (byte)(r < 2 ? 3 : 2);
-                        EnemyBehaviors.SetAnim(s, (byte)(r < 2 ? 0x5C : 0x5B));
-                        ctx.Sfx?.Invoke(0x3C);
-                        s.StateLow = 0x86;
+                        if (MegavoltJumpLands(s, ctx, out _))
+                        {
+                            EnemyBehaviors.SetAnim(s, 0x5A);
+                            ctx.Sfx?.Invoke(0x3B);
+                            s.T4A0 = 0xFF;
+                        }
+                        else if (s.YVelInt == 5) EnemyBehaviors.SetAnim(s, 0x58);
                         return;
                     }
-                    s.T490--;
+                    if (s.T490 != 0) { s.T490--; return; }
+                    s.T490 = 0x1E;
+                    int pattern = EnemyBehaviors.RngE7PlusE6(missed) & 3;
+                    bool aimed = pattern is 1 or 2; // $AAEC
+                    EnemyBehaviors.FacePlayerApply(ctx, s);
+                    if (!aimed) ctx.Sfx?.Invoke(0x3C);
+                    MegavoltFire(s, ctx, aimed);
+                    if (aimed) ctx.Sfx?.Invoke(0x3C);
+                    EnemyBehaviors.SetAnim(s, (byte)(aimed ? 0x5B : 0x5C));
+                    s.StateLow = 0x86;
                     break;
-                }
-                default: // $86 barrage
-                {
-                    s.T4A0--;
-                    if (s.T4A0 == 0)
+                case 6:
+                    if (s.AnimTimer != 12) return;
+                    EnemyBehaviors.SetAnim(s, 0x59);
+                    s.StateLow++;
+                    EnemyBehaviors.CutVelocity(s);
+                    break;
+                case 7:
+                    MegavoltPatrol(s);
+                    ctx.FallLand(s, 0x56, 2);
+                    if (ctx.ProbeResult == 0)
                     {
-                        s.StateLow = 1;
-                        EnemyBehaviors.SetAnim(s, 0x59);
-                    }
-                    else if (s.T4A0 % 4 == 0)
-                    {
-                        int y = ctx.FindFreeSlot();
-                        if (y >= 0)
-                        {
-                            var t = ctx.Objects.Slots[y];
-                            t.X = s.X; t.Y = (ushort)(s.Y - 0x14);
-                            EnemyBehaviors.SpawnInit(ctx, y, 0x5D);
-                            t.Behavior = 0x5C;
-                            t.Flags = 0xD8;
-                        }
+                        s.StateLow++;
+                        EnemyBehaviors.CutVelocity(s);
                     }
                     break;
-                }
+                case 8: // $F4D7, including the type-1 velocity gate
+                    EnemyBehaviors.IntegrateYSub(s);
+                    EnemyBehaviors.ApplyGravity(s, ctx.Player.GravityFrac);
+                    int floor = ctx.Probe(s, 0x56, 2);
+                    if (floor == 0 || (floor == 1 && (byte)s.YVelInt >= 0xFC)) return;
+                    EnemyBehaviors.SnapToFloor(ctx, s);
+                    EnemyBehaviors.CutVelocity(s);
+                    s.StateLow = 0x82;
+                    break;
             }
         }
 
-        /// <summary>$AC90 Megavolt shot A: falls with $F55E; at Y = 0 copies the
-        /// player's X and spawns an orb (anim $5D, behavior $5C, flags $D8).</summary>
+        private static void MegavoltPatrol(ObjectSystem.Slot s)
+        {
+            if ((s.T480 & 1) != 0)
+            {
+                EnemyBehaviors.WalkFaceR(s);
+                EnemyBehaviors.IntegrateXPos(s);
+                if ((byte)s.X >= 0xF0) s.T480 ^= 1;
+            }
+            else
+            {
+                EnemyBehaviors.WalkFaceL(s);
+                EnemyBehaviors.IntegrateXNeg(s);
+                if ((byte)s.X < 0x10) s.T480 ^= 1;
+            }
+        }
+
+        private static bool MegavoltJumpLands(ObjectSystem.Slot s, EnemyDispatcher ctx, out bool snapCarry)
+        {
+            snapCarry = false;
+            EnemyBehaviors.ApplyYVelocityDecay(s, ctx.Player.GravityFrac);
+            if (s.YVelInt >= 0 || ctx.Probe(s, 0x56, 2) == 0) return false;
+            snapCarry = (byte)s.Y >= (ctx.ProbePointY & 15) || (s.Y >> 8) != 0;
+            EnemyBehaviors.SnapToFloor(ctx, s);
+            return true;
+        }
+
+        // $AC50/$AC60 are one 8.8 component, $AC70/$AC80 the same component a quarter turn later.
+        private static readonly ushort[] MegavoltShotSpeed = { 0,0x00C3,0x016A,0x01D9,0x0200,0x01D9,0x016A,0x00C3 };
+
+        private static void MegavoltFire(ObjectSystem.Slot s, EnemyDispatcher ctx, bool aimed)
+        {
+            int index = ctx.FindFreeSlot();
+            if (index < 0) return;
+            var shot = ctx.Objects.Slots[index];
+            shot.X = aimed ? (ushort)(s.X + ((s.Direction & 2) == 0 ? 16 : -16)) : s.X;
+            shot.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - (aimed ? 2 : 8)));
+            EnemyBehaviors.SpawnInit(ctx, index, 0x5D);
+            shot.Behavior = (byte)(aimed ? 0x55 : 0x5B);
+            shot.BehaviorParam = (byte)(aimed ? 2 : 15);
+            if (!aimed) return;
+            shot.StateLow = 0x82;
+            int sector = EnemyBehaviors.SectorTable[EnemyBehaviors.SectorToPlayer(ctx, s)];
+            shot.Direction = EnemyBehaviors.DirToSector(ctx, s);
+            ushort xSpeed = MegavoltShotSpeed[sector & 7], ySpeed = MegavoltShotSpeed[(sector + 4) & 7];
+            shot.XVelFrac = (byte)xSpeed; shot.XVelInt = (byte)(xSpeed >> 8);
+            shot.YVelFrac = (byte)ySpeed; shot.YVelInt = (sbyte)(ySpeed >> 8);
+        }
+
         private static void MegavoltShotA(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.IntegrateYSub(s); // $F55E fall
-            if ((s.Y & 0xFF) == 0)
+            if ((s.StateLow & 15) == 0)
             {
-                s.X = ctx.Player.X;
-                int y = ctx.FindFreeSlot();
-                if (y >= 0)
-                {
-                    var t = ctx.Objects.Slots[y];
-                    t.X = s.X; t.Y = s.Y;
-                    EnemyBehaviors.SpawnInit(ctx, y, 0x5D);
-                    t.Behavior = 0x5C;
-                    t.Flags = 0xD8;
-                }
-                EnemyBehaviors.KillSlot(s);
+                s.YVelFrac = 0; s.YVelInt = 4;
+                s.T490 = 0; s.T480 = 0x3C; s.StateLow++;
             }
+            EnemyBehaviors.IntegrateYWrappedSubtract(s);
+            if ((s.StateLow & 2) != 0 || (byte)s.Y != 0) return;
+            int index = ctx.FindFreeSlot();
+            if (index < 0) return;
+            var child = ctx.Objects.Slots[index];
+            child.X = ctx.Player.X;
+            child.Y = (ushort)(s.Y & 0xFF00);
+            EnemyBehaviors.SpawnInit(ctx, index, 0x5D);
+            child.Behavior = 0x5C; child.BehaviorParam = 0; child.Flags = 0xD8;
+            s.StateLow++; s.T480--;
         }
 
-        /// <summary>$ACF2 Megavolt shot B: rises 7/frame for $1E frames, then param
-        /// $0570=2, flags $D0, $F539 rise — the aimed energy orb.</summary>
         private static void MegavoltShotB(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.T480 < 0x1E)
+            if ((s.StateLow & 15) == 0)
             {
                 s.YVelFrac = 0; s.YVelInt = 7;
-                EnemyBehaviors.IntegrateYSub(s);
-                s.T480++;
-                return;
+                s.StateLow++; s.T480 = 0x1E;
             }
-            s.BehaviorParam = 2;
-            s.Flags = 0xD0;
-            EnemyBehaviors.IntegrateYAdd(s); // $F539 rise
+            if (s.T480 != 0) { s.T480--; return; }
+            s.BehaviorParam = 2; s.Flags = 0xD0;
+            EnemyBehaviors.IntegrateYRideSlot(s);
         }
 
         // ---- 2.7 Steelbeak (mission 6) ----
 
-        /// <summary>$AD6F Steelbeak: descend ($0560=0 $0550=$70 $0530=$80 $0540=2),
-        /// land Y=$B0 → anim $5F, screen flash $1A=$8B, $0490=$1E, $04A0=$3C; walk
-        /// between X $E0/$20 with the RNG hop gate ($AF74); frame 8 → anim $63
-        /// wind-up; waits $0490 → SFX $3D, anim $66, two flames ($AEC5: anim $64,
-        /// behavior $0B, param $10, offset ±$12, RNG speed table $AF2D, SFX $5F);
-        /// waits $04A0 (60) then returns to walk. HP via $B39E/$EE.</summary>
+        // Bank 1 contains the boss and drone motion and attack tables for this arena.
+        private static byte ArenaByte(EnemyDispatcher ctx, int address, int index)
+            => ((LevelTileMap)ctx.Tiles).ArenaData[address - 0x8000 + index];
+
         private static void Steelbeak(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.HitFlashShared(ctx, s);
-            TakeProjectileHit(ctx, s);
-            switch (s.StateLow)
+            int phase = s.StateLow & 15;
+            if (phase == 0) // $AD8E: the barrier controller starts the descent.
             {
-                case 0: // descend
-                    s.YVelInt = 0; s.YVelFrac = 0x70;
-                    s.XVelFrac = 0x80; s.XVelInt = 2;
-                    s.StateLow = 1;
-                    break;
-                case 1: // fall to Y = $B0
-                    EnemyBehaviors.IntegrateYSub(s);
-                    if (s.Y <= 0x70) s.Flags &= unchecked((byte)~0x20);
-                    if (s.Y <= 0xB0)
+                s.YVelInt = 0; s.YVelFrac = 0x70;
+                s.XVelInt = 2; s.XVelFrac = 0x80;
+                if (ctx.Player.SteelbeakReleased == 0) return;
+                EnemyBehaviors.IntegrateYRideSlot(s);
+                if ((byte)s.Y == 0x70) s.Flags &= 0xDF;
+                if ((byte)s.Y != 0xB0) return;
+                EnemyBehaviors.SetAnim(s, 0x5F);
+                ctx.Player.ChrLatch0 = 0x8B;
+                s.T490 = 0x1E; s.T4A0 = 0x3C;
+                s.StateLow++;
+                return;
+            }
+
+            HitFlash(ctx, s);
+            if (phase == 3) ConvertWeakProjectile(ctx, s);
+            if (s.Behavior == 0x4F) return;
+            if (phase != 3) TakeProjectileHit(ctx, s);
+            switch (phase)
+            {
+                case 1:
+                case 3:
+                    bool right = (s.T480 & 1) != 0;
+                    if (right) { s.Flags |= 0x40; EnemyBehaviors.IntegrateXPos(s); }
+                    else { s.Flags &= 0xBF; EnemyBehaviors.IntegrateXNeg(s); }
+                    if (right ? (byte)s.X >= 0xE0 : (byte)s.X < 0x20)
                     {
-                        EnemyBehaviors.SetAnim(s, 0x5F);
-                        ctx.Player.PendingScreenEffect = 0x8B; // $1A = $8B flash
-                        s.T490 = 0x1E;
-                        s.T4A0 = 0x3C;
-                        s.StateLow = 2;
-                    }
-                    break;
-                case 2: // walk + RNG hop gate ($AF74)
-                {
-                    if (s.AnimFrame == 8) EnemyBehaviors.SetAnim(s, 0x63);
-                    if ((s.Direction & 1) != 0) ctx.WalkRight(s, 0, 2); else ctx.WalkLeft(s, 3, 2);
-                    int sx = (short)(s.X - ctx.Player.ScrollX);
-                    if (sx >= 0xE0 || sx <= 0x20)
-                    {
-                        int r = EnemyBehaviors.RngE5Mask15() & 0x0F;
-                        if (new byte[] { 0,0xFF,0xFF,0,0,0xFF,0xFF,0,0,0xFF,0xFF,0,0,0xFF,0xFF,0 }[r] != 0)
+                        s.T480 ^= 1;
+                        if (phase == 1 && ArenaByte(ctx, 0xAF81, EnemyBehaviors.RngE5Mask15(right) & 15) == 0)
                         {
-                            s.StateLow = 3;
-                            s.T490 = 0x1E;
+                            ctx.Sfx?.Invoke(0x3E);
+                            EnemyBehaviors.SetAnim(s, 0x65);
+                            s.StateLow++;
                         }
                     }
-                    if (s.Y >= 0xB4) s.StateLow = 3;
+                    if (phase == 3 && (byte)ctx.Player.Y == 0xB4) s.StateLow++;
                     break;
-                }
-                case 3: // wind-up → flames
-                    if (s.T490 == 0)
+                case 2:
+                    if (s.AnimTimer != 8) return;
+                    EnemyBehaviors.SetAnim(s, 0x63);
+                    s.XVelInt = 1; s.XVelFrac = 0;
+                    s.StateLow++;
+                    break;
+                case 4:
+                    if (s.AnimNumber != 0x66)
                     {
-                        ctx.Sfx?.Invoke(0x3D);
-                        EnemyBehaviors.SetAnim(s, 0x66);
-                        SpawnSteelbeakFlames(ctx, s);
-                        s.StateLow = 0x86;
-                        s.T4A0 = 0x3C;
+                        if (s.T490 == 0)
+                        {
+                            ctx.Sfx?.Invoke(0x3D);
+                            EnemyBehaviors.SetAnim(s, 0x66);
+                            EnemyBehaviors.FacePlayerApply(ctx, s);
+                        }
+                        s.T490--;
                     }
-                    else s.T490--;
+                    else if (s.AnimFrame == 1 && s.AnimTimer == 8) SteelbeakThrow(ctx, s);
                     break;
-                case 0x86: // recover
-                    if (s.T4A0 == 0) { s.StateLow = 2; EnemyBehaviors.SetAnim(s, 0x60); }
-                    else s.T4A0--;
+                case 5:
+                    s.AnimFrame = s.AnimTimer = 0;
+                    if (s.T4A0 == 0)
+                    {
+                        s.StateLow = 0x81;
+                        s.XVelInt = 2; s.XVelFrac = 0x80;
+                        s.T490 = 0x1E; s.T4A0 = 0x3D;
+                    }
+                    s.T4A0--;
                     break;
             }
         }
 
-        private static void SpawnSteelbeakFlames(EnemyDispatcher ctx, ObjectSystem.Slot s)
+        private static void SteelbeakThrow(EnemyDispatcher ctx, ObjectSystem.Slot s)
         {
-            for (int n = 0; n < 2; n++)
-            {
-                int y = ctx.FindFreeSlot();
-                if (y < 0) return;
-                var t = ctx.Objects.Slots[y];
-                int off = n == 0 ? -0x12 : 0x12;
-                t.X = (ushort)((short)(s.X + off));
-                t.Y = s.Y;
-                EnemyBehaviors.SpawnInit(ctx, y, 0x64);
-                t.Behavior = 0x0B;
-                t.BehaviorParam = 0x10;
-                int r = EnemyBehaviors.RngE4PlusE6() & 0x0F;
-                int spd = new byte[] { 0x02,0x03,0x07,0x04,0x02,0x02,0x06,0x03,0x02,0x03,0x07,0x04,0x02,0x02,0x06,0x03 }[r];
-                t.XVelInt = (byte)spd;
-                t.XVelFrac = 0;
-                t.Direction = (byte)(off < 0 ? 2 : 1);
-            }
-            ctx.Sfx?.Invoke(0x5F);
+            int slot = ctx.FindFreeSlot();
+            if (slot < 0) return;
+            var shot = ctx.Objects.Slots[slot];
+            shot.Direction = s.Direction;
+            int offset = s.Direction & 2;
+            int dx = ArenaByte(ctx, 0xAF29, offset) | ArenaByte(ctx, 0xAF2A, offset) << 8;
+            shot.X = (ushort)(s.X + dx);
+            shot.Y = (ushort)((s.Y & 0xFF00) | (byte)(s.Y - 2));
+            EnemyBehaviors.SpawnInit(ctx, slot, 0x64);
+            shot.Behavior = 0x0B; shot.BehaviorParam = 0x10; shot.XVelFrac = 0;
+            int index = EnemyBehaviors.RngE6PlusE4((byte)s.Y >= 2) & 15;
+            shot.XVelInt = ArenaByte(ctx, 0xAF2D, index);
+            EnemyBehaviors.SetAnim(s, 0x5F);
+            s.StateLow++;
         }
 
-        /// <summary>$AF91 Steelbeak minions: simple patrollers that throw $B1D4
-        /// children on the $0480 cadence.</summary>
         private static void SteelbeakMinion(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if ((s.Direction & 1) != 0) ctx.WalkRight(s, 0, 2); else ctx.WalkLeft(s, 3, 2);
-            if (ctx.ProbeResult >= 3) s.Direction ^= 3;
-            if (s.T480 != 0) { s.T480--; return; }
-            int y = ctx.FindFreeSlot();
-            if (y >= 0)
+            if ((s.StateLow & 15) == 0)
             {
-                var t = ctx.Objects.Slots[y];
-                t.X = s.X; t.Y = (ushort)(s.Y - 0x14);
-                EnemyBehaviors.SpawnInit(ctx, y, 0x61);
-                t.Behavior = 0x61;
+                s.YVelFrac = 0; s.YVelInt = 2;
+                s.StateLow++;
+                if (ctx.Tiles is LevelTileMap map) map.ClearArenaEdges(oddPage: true);
+                s.T480 = 0x1E; s.Health = 0;
+                s.T4B0 = ArenaByte(ctx, 0xB126, EnemyBehaviors.RngE5Mask15(true) & 3);
             }
-            s.T480 = 0x60;
+            if (DefeatTimer != 0)
+            {
+                if (DefeatTimer == 1)
+                {
+                    ctx.RestorePlayerIdle();
+                    EnemyBehaviors.SetAnim(s, 0x61);
+                }
+                ctx.Player.IntroHoldFlag = --DefeatTimer;
+                s.AnimFrame = s.AnimTimer = 0;
+                return;
+            }
+            switch (s.StateLow & 15)
+            {
+                case 1:
+                    EnemyBehaviors.IntegrateYRideSlot(s);
+                    if ((byte)s.Y >= 0x48) s.StateLow++;
+                    return;
+                case 2:
+                    if (s.T480 != 0) { s.T480--; return; }
+                    s.StateLow++;
+                    s.Direction = s.XVelFrac = s.XVelInt = s.YVelFrac = s.T4A0 = 0;
+                    s.YVelInt = -2;
+                    s.T480 = (byte)(s.Behavior == 0x60 ? 7 : 9);
+                    s.T490 = (byte)(s.Behavior == 0x60 ? 7 : 4);
+                    return;
+            }
+
+            if (s.T4B0 == 0)
+            {
+                bool noSlot = !SteelbeakMinionFire(s, ctx);
+                s.T4B0 = ArenaByte(ctx, 0xB126, EnemyBehaviors.RngE5Mask15(noSlot) & 3);
+            }
+            s.T4B0--;
+            if (s.T480 == 0)
+            {
+                if (ctx.Player.SteelbeakReleased == 0)
+                {
+                    int target = EnemyBehaviors.SectorTable[EnemyBehaviors.SectorToPlayer(ctx, s)];
+                    int difference = ((s.Direction + 8 - target) & 15) - 8;
+                    s.Direction = (byte)((s.Direction - System.Math.Sign(difference)) & 15);
+                }
+                int index = s.Direction + s.T4A0;
+                s.YVelFrac = ArenaByte(ctx, 0xB0C9, index);
+                s.YVelInt = (sbyte)ArenaByte(ctx, 0xB0D9, index);
+                s.XVelFrac = ArenaByte(ctx, 0xB0E9, index);
+                s.XVelInt = ArenaByte(ctx, 0xB0F9, index);
+                s.Flags = (byte)((s.Flags & 0xBF) | ArenaByte(ctx, 0xB109, index));
+                s.T480 = s.T490;
+            }
+            s.T480--;
+            int fx = s.XFrac + s.XVelFrac;
+            s.XFrac = (byte)fx;
+            s.X = (ushort)(s.X + (sbyte)s.XVelInt + (fx >> 8));
+            int fy = s.YFrac + s.YVelFrac;
+            s.YFrac = (byte)fy;
+            int y = (byte)(s.Y + s.YVelInt + (fy >> 8));
+            int page = s.Y & 0xFF00;
+            s.Y = (ushort)(y == 0 ? page - 0x100 + 0xF0 : y == 255 ? page + 0x110 : page + y);
         }
 
-        /// <summary>$B1D4 Steelbeak minion C: arcs and lob throws.</summary>
-        private static void SteelbeakMinionC(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        private static bool SteelbeakMinionFire(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            if (s.StateLow == 0) { s.StateLow = 1; s.YVelFrac = 0; s.YVelInt = 3; }
-            ctx.FallLand(s, 6, 2);
-            if ((s.Direction & 1) != 0) EnemyBehaviors.IntegrateXPos(s); else EnemyBehaviors.IntegrateXNeg(s);
+            int slot = ctx.FindFreeSlot();
+            if (slot < 0) return false;
+            var shot = ctx.Objects.Slots[slot];
+            shot.X = s.X; shot.Y = s.Y;
+            EnemyBehaviors.SpawnInit(ctx, slot, 0x62);
+            shot.Behavior = 0x0B; shot.BehaviorParam = 0x0F; shot.Health = 0;
+            int sector = EnemyBehaviors.SectorTable[EnemyBehaviors.SectorToPlayer(ctx, s)];
+            shot.Direction = ArenaByte(ctx, 0xA967, sector);
+            shot.XVelFrac = ArenaByte(ctx, 0xB194, sector);
+            shot.XVelInt = ArenaByte(ctx, 0xB1A4, sector);
+            shot.YVelFrac = ArenaByte(ctx, 0xB1B4, sector);
+            shot.YVelInt = (sbyte)ArenaByte(ctx, 0xB1C4, sector);
+            return true;
         }
 
-        /// <summary>$AD23 Steelbeak flame: 8-dir drift then despawn.</summary>
+        private static void SteelbeakBarrier(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        {
+            if ((s.StateLow & 15) == 0)
+            {
+                s.T480 = 0x2D; s.T4A0 = 0x78; s.StateLow++;
+            }
+            if (s.T4A0 != 0) { s.T4A0--; return; }
+            if (s.HitFlash == 0 && ctx.ProjectileOverlapHit(s))
+            {
+                s.HitFlash = 0x1E;
+                ctx.Sfx?.Invoke(0x1D);
+                if (ctx.Player.WeaponSelected == 2)
+                    for (int i = 2; i <= 3; i++)
+                        if (ctx.Objects.Slots[i].Active) ctx.Objects.Slots[i].StateLow = 0x83;
+                if (++s.T490 == 8)
+                {
+                    ((LevelTileMap)ctx.Tiles).OpenSteelbeakArena();
+                    ctx.Player.SteelbeakReleased++;
+                    SteelbeakBarrierSpawn(ctx, s, true);
+                    EnemyBehaviors.KillSlot(s);
+                    return;
+                }
+            }
+            if (s.HitFlash != 0) s.HitFlash--;
+            if (s.T480 != 0) { s.T480--; return; }
+            s.T480 = 0x2D;
+            int count = 0;
+            for (int i = 15; i > 6; i--)
+                if (ctx.Objects.Slots[i].Active && ctx.Objects.Slots[i].AnimNumber == 0x61) count++;
+            if (count != 2) SteelbeakBarrierSpawn(ctx, s, false);
+        }
+
+        private static void SteelbeakBarrierSpawn(EnemyDispatcher ctx, ObjectSystem.Slot parent, bool heal)
+        {
+            int slot = ctx.FindFreeSlot();
+            if (slot < 0) return;
+            var child = ctx.Objects.Slots[slot];
+            child.X = (ushort)((parent.X & 0xFF00) | (heal ? 0xE0 : 0x78));
+            child.Y = (ushort)((parent.Y & 0xFF00) | (heal ? 0x37 : 0));
+            EnemyBehaviors.SpawnInit(ctx, slot, (byte)(heal ? 0x22 : 0x61));
+            child.Behavior = (byte)(heal ? 8 : 0x5F);
+            child.BehaviorParam = (byte)(heal ? 2 : 0x49);
+            if (heal) child.Health = 0;
+        }
+
         private static void SteelbeakFlame(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
-            EnemyBehaviors.Dispatch(0, s, 0x0B, ctx);
-            if (++s.T480 > 0x40) EnemyBehaviors.KillSlot(s);
+            if ((s.StateLow & 15) == 0)
+            {
+                s.XVelFrac = 0; s.XVelInt = 4; s.T480 = 0x95; s.StateLow++;
+            }
+            if (s.T480 != 0) { s.T480--; return; }
+            s.Flags = 0xD0;
+            if ((s.Direction & 1) != 0)
+            {
+                EnemyBehaviors.IntegrateXPos(s);
+                if ((byte)s.X >= 0xF0) s.Direction ^= 3;
+            }
+            else
+            {
+                EnemyBehaviors.IntegrateXNeg(s);
+                if ((byte)s.X < 0x10) s.Direction ^= 3;
+            }
         }
 
-        // ---- 2.8 mission-complete doors ($70-$7D → $96C9) ----
+        // ---- Hidden bonus entrances ($70-$7D → $96C9) ----
 
         private static readonly byte[] DoorScript5B =
             { 0x0F,0x11,0x13,0x15,0x17,0x19,0x1B,0x1D,0x1F,0x21,0x23,0x25,0x27,0x29 }; // $970C
@@ -5377,27 +6141,23 @@ namespace Darkwing.Core
         private static readonly byte[] DoorFlag66 =
             { 0xFF,0xF0,0xFF,0xF0,0xFF,0xF0,0xFF,0xF0,0xFF,0xF0,0xFF,0xF0,0xFF,0xF0 }; // $9728
 
-        /// <summary>$96C9 mission door: state 0 waits for a projectile touch (SFX
-        /// $1C, flags $90); state 1 waits for the player walk-in ($FB7B) → mission
-        /// complete (SFX $23, player state $14, script pointers by id & $0F), then
-        /// $FC29 + kill.</summary>
-        private static void MissionDoor(ObjectSystem.Slot s, EnemyDispatcher ctx)
+        /// <summary>$96C9: a shot reveals the door. Touching it starts the bonus instructions.</summary>
+        private static void BonusDoor(ObjectSystem.Slot s, EnemyDispatcher ctx)
         {
             if ((s.StateLow & 0x0F) == 0)
             {
                 if (!ctx.ProjectileOverlapHit(s)) return;
                 s.Flags = 0x90;
                 ctx.Sfx?.Invoke(0x1C);
-                s.StateLow = 1;
+                s.StateLow++;
                 return;
             }
             if (!ctx.TouchTest(s)) return;
             ctx.Sfx?.Invoke(0x23);
-            ctx.Player.State = 0x14; // level complete
+            ctx.Player.State = 0x14;
             int idx = s.Behavior & 0x0F;
-            if (idx >= 14) idx = 13;
             ctx.Player.PendingEvent = DoorScript5B[idx];
-            ctx.Player.CheckpointId = DoorScript9C[idx];
+            ctx.Player.BonusReturnSection = DoorScript9C[idx];
             ctx.Player.PendingMissionFlag = DoorFlag66[idx];
             EnemyBehaviors.MarkPlacement(ctx, s);
             EnemyBehaviors.KillSlot(s);

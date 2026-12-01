@@ -19,6 +19,7 @@ namespace Darkwing.Core
         public readonly int[] Bank6EnvelopeCycles = new int[ObjectSystem.SlotCount];
         public readonly int[] Bank6BehaviorCycles = new int[ObjectSystem.SlotCount];
         public readonly string[] Bank6SlotUnsupported = new string[ObjectSystem.SlotCount];
+        public readonly int[] Bank1SlotCycles = new int[ObjectSystem.SlotCount]; // $8808 through the slot loop tail
 
         private void BeginNativeActorTiming()
         {
@@ -31,6 +32,7 @@ namespace Darkwing.Core
             {
                 Bank6PostCycles[index] = Bank6EnvelopeCycles[index] = Bank6BehaviorCycles[index] = -2;
                 Bank6SlotUnsupported[index] = null;
+                Bank1SlotCycles[index] = -2;
             }
         }
 
@@ -82,6 +84,7 @@ namespace Darkwing.Core
         {
             int cycles = ActorTailTiming.MeasureBank1Slot(Objects, slotIndex, Player, Tiles, _nativeActorEvents, _bank1Parity,
                 out string reason);
+            Bank1SlotCycles[slotIndex] = cycles;
             if (LastBank1ScriptCycles < 0) return;
             if (cycles < 0) { LastBank1ScriptCycles = -1; Bank1TimingUnsupported = reason; return; }
             LastBank1ScriptCycles += cycles;

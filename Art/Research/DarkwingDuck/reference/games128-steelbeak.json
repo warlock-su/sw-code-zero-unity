@@ -1,0 +1,170 @@
+{
+  "issue": "GAMES-128",
+  "unity611Regression": {
+    "issue": "GAMES-137", "date": "2026-12-01", "unity": "6000.6.11f1", "revision": "34837772f4f8",
+    "source": "476336e5b88b873a01cba8cc11b80c22c30c7e5e with local changes",
+    "developmentBuild": "build_50d495d6904d", "developmentGuid": "80cffb6edb7a43e197702fa5c53e1fde",
+    "developmentPlayer": "Art/Build/GAMES-137-Unity6000.6.11f1-Development/DarkwingDuck.exe",
+    "developmentBuildErrors": 0, "developmentBuildWarnings": 7,
+    "referenceWindowsBuild": "build_78b63d3c5654", "recording": "Art/Playthroughs/TAS-4739M-Mesen-ending/meta.json",
+    "framesFromPowerOn": 40400, "paletteIndexStreamSha256": "9dfcb714a4c18130d46ca38a7817de157817cbf403a47efd9ced5d33657fb334",
+    "matchingStates": 40, "matchingFinalState": true, "matchingEndingPngs": 15,
+    "theEndLettering": 40342, "firstCompletedFlagFF": 40343,
+    "finalRgbSha256": "59154cd11a3d4923e26221ac64319c248a04464a86158b3307f0c739d8496d8a",
+    "releaseGuid": "9b1afcf316a040bc9e67a8dc69516548", "releasePlayer": "Art/Build/GAMES-137-Unity6000.6.11f1/DarkwingDuck.exe",
+    "releaseSmoke": {"graphics": "D3D12", "clientSize": [768,720], "differentWindowCaptures": 2, "exitCode": 0, "exceptions": 0},
+    "evidence": "Art/Temp/GAMES-137", "archive": "_maintenance/GAMES-137-Unity6000.6.11f1.zip",
+    "scope": "Development replay compared to the existing verified Windows route and saved NES ending. Release checked through normal windowed startup and exit. Manual input and PCM were not tested."
+  },
+  "extendedEndingReplay": {
+    "date": "2026-11-30", "build": "build_78b63d3c5654", "unity": "6000.6.10f1",
+    "input": "Art/Playthroughs/TAS-4739M-Mesen-ending/meta.json",
+    "evidence": "Art/Temp/GAMES-128/frozen-ending/audit.json",
+    "sampleConvention": "One-based physical input polls from power-on, with zero offset between original and port. The interval includes the last poll of the original 39200-byte track.",
+    "physicalPolls": 40400, "firstNewPoll": 39201, "lastNewPoll": 40400, "appendedInputByte": 0,
+    "range": [39200,40400], "coldOriginalRuns": 2,
+    "matchingRgbFrames": 1201, "differentRgbPixels": 0,
+    "rgbStreamSha256": "670ad69e9cbf78f1bdd5faad4f213a5f3878703d32f91f54e8032db9ec797e69",
+    "rawOriginalRecordSha256": "69e03ca8a86c957632cf9095da042cdc2e20d167799e3060d808ffe99dc7960e",
+    "matchingRamAddressesPerPoll": 536, "ramCoverage": "The previous 534 mapped addresses, plus $65 completion and $D9 last sound command.",
+    "matchingBytesPerPoll": {"nametables": 2048, "oam": 256, "palette": 32},
+    "controllerReads": 1201, "controllerSkips": 0,
+    "controllerTrace": "Supplementary read-only $C162/$F84E trace resumed at the previously verified cold checkpoint after 36059. The six sampled RAM fields at each boundary match the cold original, with local poll + 36059 = physical poll.",
+    "lastSoundCommand": {"id": 0, "executedDuringPoll": 40342, "visibleAtPoll": 40343, "previousId": 14},
+    "finalImage": {"firstCompleteLettering": 40342, "firstStableFrame": 40343, "lastConfirmedFrame": 40400, "firstCompletedFlagFF": 40343},
+    "windows": {"endingSnapshots": 15, "coldFramesHashedAgainstCore": 40400, "indexStreamSha256": "9dfcb714a4c18130d46ca38a7817de157817cbf403a47efd9ced5d33657fb334"},
+    "audioScope": "Last sound command and transition timing checked. PCM waveforms were outside this comparison.",
+    "archive": "_maintenance/GAMES-128-frozen-ending.zip"
+  },
+  "seventhMissionParity": {
+    "date": "2026-11-30", "build": "build_78b63d3c5654", "unity": "6000.6.10f1",
+    "player": "Art/Build/GAMES-128-seventh-parity-Unity6000.6.10f1/DarkwingDuck.exe",
+    "input": "Art/Playthroughs/TAS-4739M-Mesen-seven/input.bin",
+    "inputBytes": 39200, "inputSha256": "137813809fb97f678b63ff2497408e3ab7c4c2829295da6aa8625183e9d1cbc2",
+    "sampleConvention": "Before the numbered physical input poll, starting from cold power-on.",
+    "evidence": "Art/Temp/GAMES-128/seventh-parity/audit.json",
+    "range": [33353, 39200], "matchingFrames": 5848, "differentRgbPixels": 0,
+    "matchingRamAddressesPerPoll": 534, "matchingNametableBytesPerPoll": 2048,
+    "matchingOamBytesPerPoll": 256, "matchingPaletteBytesPerPoll": 32, "padReads": 5819, "padSkips": 29,
+    "originalRgbSha256": "fd291105ad8925aa04369f19e85064f92ec22181ab33daca421cd9729afe3f04",
+    "firstPreviousDifference": {"poll": 33594, "address": "$0147", "original": 17, "previousPort": 1, "correctedPort": 17},
+    "changes": ["Publish completed loader stores at the physical sample boundary.", "Match the Licker and Lobber state and motion branches.", "Publish the eight arena-barrier tiles.", "Carry native CPU timing across the map, arena entry, boss and ending panel draws."],
+    "cumulativeDamage": [[38147,1],[38177,4],[38207,7],[38237,10],[38267,13],[38297,16]],
+    "defeatedBehavior4F": 38298, "endingPhase": 38614, "endingRoadWorld0B": 38686,
+    "recordingEnd": {"poll": 39200, "scene": "road", "endingStage": 5, "gameCompletedFlag": 0}
+  },
+  "fixedOriginalReplay": {
+    "date": "2026-11-30",
+    "build": "build_dd8fbb6560d8",
+    "unity": "6000.6.10f1",
+    "player": "Art/Build/GAMES-128-final-Unity6000.6.10f1/DarkwingDuck.exe",
+    "input": "Art/Playthroughs/TAS-4739M-Mesen-seven/input.bin",
+    "inputSha256": "137813809fb97f678b63ff2497408e3ab7c4c2829295da6aa8625183e9d1cbc2",
+    "inputBytes": 39200,
+    "convention": "Cold power-on, one input byte per physical poll. All numbered states are sampled before that poll.",
+    "evidence": "Art/Temp/GAMES-128/seventh-fixed/audit.json",
+    "range": [33353, 39200],
+    "controller": {"matchingReadDecisions": 5848, "reads": 5819, "skips": 29},
+    "firstDifferenceBeforeFix": {
+      "poll": 33440, "field": "$0431", "original": 1, "port": 2, "firstOamDifference": 33446,
+      "cause": "With six clears, $A375 counts map line breaks across pages. For counts 7 and 8, $A392 resets the caret animation before each glyph walk. The port previously advanced the animation."
+    },
+    "firstRemainingMappedRamDifference": {
+      "poll": 33594, "field": "$0147", "original": 17, "port": 1,
+      "context": "Row staging during level loading. The first nametable difference follows at 33599."
+    },
+    "rgb": {
+      "framesCompared": 5848, "differentBefore": 822, "differentAfter": 782, "matchingAfter": 5066,
+      "firstDifferenceBefore": 33446, "firstDifferenceAfter": 37353, "pixelsAtFirstDifferenceAfter": 314,
+      "originalRgbSha256": "fd291105ad8925aa04369f19e85064f92ec22181ab33daca421cd9729afe3f04"
+    },
+    "bossArena": {
+      "range": [37477, 38613], "bossSlot": 12,
+      "exact": ["barrier", "damage", "invulnerability timer", "boss behavior", "boss state", "boss XY"],
+      "barrierReleased": 37853, "damageFrom13To16": 38297, "defeatedBehavior4F": 38298,
+      "heroVictoryState15Hex": 38336, "heroClearState11Hex": 38613, "unityEndingPhase": 38614, "endingWorld0B": 38686
+    },
+    "windows": {
+      "coldFramebuffers": 39200, "coreMatchingIndexSha256": "543d0c3a2405452c6b47c9e84de5806d263ca2c3f66ad546dbd871faff0bc575",
+      "seventhMissionSnapshots": 39, "finalWorld": 11, "finalPhase": "Ending", "finalEndingStage": 5, "finalCompletionFlag": 0
+    },
+    "regression": {
+      "sixthMissionRecordsIdentical": 5261, "previousRecordingsUnchanged": 10, "previousSamples": 230335,
+      "contractGroupsPassed": 23, "seededCases": 24, "caseOutcomesPassed": 19, "strictPassed": 8, "caseResultsChanged": 0
+    },
+    "scope": "This recording ends on the road after the post-boss dialogue. Results below describe earlier builds and separate input tracks."
+  },
+  "date": "2026-11-29",
+  "base": "476336e5b88b873a01cba8cc11b80c22c30c7e5e plus local changes",
+  "build": {
+    "unity": "6000.6.10f1",
+    "id": "build_db7c6cc925bd",
+    "player": "Art/Build/GAMES-128-final-Unity6000.6.10f1/DarkwingDuck.exe",
+    "binaryFilesVerified": 346,
+    "buildSourceFilesVerified": 798,
+    "binaryManifestSha256": "10ef24a936a9727083596a90e4dd4c791e86bcab00c3c8861cb046574c9ed8ce",
+    "sourceManifestSha256": "4a803fb27a6a51bcd1240809d339acbf5ce3a2b9a8a04f0a84972ce9e56bfdfb",
+    "warnings": 7,
+    "errors": 0
+  },
+  "input": "Art/Playthroughs/TAS-4739M-Unity-seven/meta.json",
+  "milestones": {
+    "barrierReleased": 37833,
+    "bossDamage16": 38277,
+    "defeatedBehavior4F": 38278,
+    "playerState15Hex": 38316,
+    "playerState11Hex": 38593,
+    "endingPhase": 38594,
+    "world0B": 40093,
+    "lastPoll": 43000
+  },
+  "originalComparison": {
+    "reference": "Art/Temp/GAMES-118/TAS-original/fceux1/buffers.bin",
+    "alignment": "Art/Temp/GAMES-128/landing.csv",
+    "exactPlayerXY": {
+      "firstPhysical": 33333,
+      "lastPhysical": 38633,
+      "polls": 5301
+    },
+    "arena": {
+      "firstPhysical": 37457,
+      "lastPhysical": 38633,
+      "exactFields": [
+        "player state",
+        "barrier",
+        "damage",
+        "boss behavior",
+        "boss phase",
+        "boss X low",
+        "boss Y low"
+      ]
+    },
+    "mesenDialogueReference": "Art/Temp/GAMES-128/mesen-ending-confirm/replay1",
+    "mesenReferenceOrigin": "Mesen power-on recording GAMES-124 original-a. Its own automatic save after poll 36059 was replayed with the remainder of that recording, then A confirmations. All 3141 overlapping records (4384 bytes per poll) match the cold recording through poll 39200.",
+    "endingMismatch": "Before A confirmations at poll 39850 the original draws the motorcycle on the road. The Unity Player draws a black frame (13634 of 61440 RGB pixels match). At poll 43000 the original shows THE END and the Player draws repeating tiles (7431 of 61440 pixels match). The NES completion flag at $65 becomes FF at poll 40343."
+  },
+  "windowsComparison": {
+    "profiles": 7,
+    "sevenSnapshots": 51,
+    "coreFramebuffersCompared": 16,
+    "paletteIndicesPerFrame": 61440,
+    "sameSixPriorClearCounts": true,
+    "unchangedOriginalTasClearCount": 2,
+    "humanThreeMissionFrames": 77688,
+    "humanThreeMissionClearCount": 3
+  },
+  "fixtures": {
+    "total": 24,
+    "passed": 19,
+    "strictPassed": 8,
+    "executionErrors": 0,
+    "priorCaseResultsUnchanged": true,
+    "contractGroupsPassed": 18
+  },
+  "evidence": "Art/Temp/GAMES-128",
+  "remaining": [
+    "Ending rendering and timing",
+    "Full picture and audio parity",
+    "Seeded suite mismatches"
+  ]
+}

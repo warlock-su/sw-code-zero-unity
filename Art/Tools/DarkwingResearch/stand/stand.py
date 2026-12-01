@@ -25,7 +25,7 @@ nothing in the .mmo can reveal that afterwards. The headless replay detects such
 (stand.lua logs INVALID on stateLoaded/stateSaved) and refuses the session.
 """
 from __future__ import annotations
-import argparse, base64, hashlib, json, math, shutil, subprocess, sys, zipfile
+import argparse, base64, csv, hashlib, itertools, json, math, shutil, subprocess, sys, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,12 +48,14 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def render(out: Path, input_path: Path, shots, full_every: int) -> Path:
+def render(out: Path, input_path: Path, shots, full_every: int, first_capture: int = 1, frame_stream: bool = False) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     text = TEMPLATE.read_text(encoding="utf-8")
     for token, value in (("__DIR__", json.dumps(out.as_posix())),
                          ("__INPUT__", json.dumps(input_path.as_posix())),
                          ("__SHOT_LIST__", ",".join(str(int(s)) for s in shots)),
+                         ("__FIRST_CAPTURE__", str(first_capture)),
+                         ("__FRAME_STREAM__", "true" if frame_stream else "false"),
                          ("__FULL_EVERY__", str(full_every))):
         text = text.replace(token, value)
     lua = out / "stand.lua"
@@ -332,7 +334,7 @@ def cmd_movie(args):
                       "pressedFrames": sum(1 for b in track if b)}, indent=2))
 
 
-def compare_traces(paths):
+def compare_traces(paths, allow_power_on_window=True):
     """Line-by-line compare of two or more traces.
 
     Mesen randomizes work RAM and palette RAM at power-on and neither the agent CLI nor a
@@ -345,13 +347,20 @@ def compare_traces(paths):
     if len({len(t) for t in texts}) != 1:
         return {"identical": False, "reason": f"different lengths {[len(t) for t in texts]}"}
     diff = {i for i, cols in enumerate(zip(*texts)) if len(set(cols)) > 1}
-    first = min(diff, default=0)
-    end = first
-    while end in diff:
-        end += 1
-    outside = sorted(diff - set(range(first, end)))
+    boot = {}
+    if allow_power_on_window:
+        # This ROM has cleared the power-on RAM by poll 8. A later isolated block
+        # of different lines must fail even if all earlier lines happened to agree.
+        for i in diff:
+            keys = {t[i].split()[2] if t[i].startswith("# full ") else t[i].partition(",")[0] for t in texts}
+            if len(keys) == 1:
+                key = keys.pop()
+                if key.isdecimal() and 1 <= int(key) <= 7:
+                    boot[i] = int(key)
+    outside = sorted(diff - boot.keys())
     return {"identical": not outside, "differingLines": len(diff),
-            "powerOnWindowLines": end - first, "powerOnWindowStart": first,
+            "powerOnWindowLines": len(boot), "powerOnWindowStart": min(boot, default=0),
+            "powerOnWindowLastPoll": max(boot.values(), default=0),
             "linesCompared": len(texts[0]),
             "outsideWindow": [{"line": i, "values": [t[i] for t in texts]} for i in outside[:5]]}
 
@@ -372,15 +381,24 @@ def cmd_replay(args):
     print(f"replay: {len(track)} frames, ~{len(track) / 60:.0f} s of emulation per run, "
           f"agent timeout {budget} s", flush=True)
     shots = [int(s) for s in (args.png.split(",") if args.png else [])]
+    first = args.capture_from
+    if not 1 <= first <= len(track) or any(not first <= n <= len(track) for n in shots):
+        raise SystemExit("Capture range and requested PNGs must be within the input track")
+    if args.runs < 1 or args.full_every < 1:
+        raise SystemExit("Expected at least one run and a positive fingerprint interval")
+    destination = Path(args.output).resolve() if args.output else (
+        session if first == 1 else session / f"from-{first}")
+    count = len(track) - first + 1
     traces, runs = [], []
     for run in range(1, args.runs + 1):
-        out = (Path(args.output).resolve() if args.output else session) / f"replay{run}"
-        lua = render(out, session / "input.bin", shots, args.full_every)
+        out = destination / f"replay{run}"
+        lua = render(out, session / "input.bin", shots, args.full_every, first, args.frame_stream)
         summary = run_agent(lua, len(track), out, timeout=budget, state=args.state,
                             tolerate=("timeout",))
-        traced = len(read_trace(out / "trace.csv")[0])
-        if traced != len(track):
-            raise SystemExit(f"replay{run}: only {traced} of {len(track)} frames were fingerprinted "
+        rows, _ = read_trace(out / "trace.csv")
+        traced = len(rows)
+        if rows.keys() != set(range(first, len(track) + 1)) or (out / "buffers.bin").stat().st_size != count * BUFFER_STRIDE:
+            raise SystemExit(f"replay{run}: incomplete capture of polls {first}..{len(track)} ({traced} rows) "
                              f"(agent {summary}) - raise --timeout, this run was cut short")
         traces.append(out / "trace.csv")
         runs.append({k: summary.get(k) for k in ("reason", "frames_executed", "final_frame")})
@@ -389,11 +407,12 @@ def cmd_replay(args):
     report = {"trackBytes": len(track), "runs": args.runs, "agentRuns": runs,
               "startState": str(args.state) if args.state else "power-on reset",
               "traces": [hashlib.sha256(p.read_bytes()).hexdigest() for p in traces],
-              "replayVsReplay": compare_traces(traces)}
+              "captureRange": [first, len(track)], "bufferRecordBytes": BUFFER_STRIDE,
+              "replayVsReplay": compare_traces(traces, allow_power_on_window=first == 1 and not args.state)}
     rec = session / "trace.csv"
-    if rec.is_file() and rec.stat().st_size == traces[0].stat().st_size:
-        report["recordVsReplay"] = compare_traces([rec, traces[0]])
-    ((Path(args.output).resolve() if args.output else session) / "replay.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if first == 1 and rec.is_file() and rec.stat().st_size == traces[0].stat().st_size:
+        report["recordVsReplay"] = compare_traces([rec, traces[0]], allow_power_on_window=not args.state)
+    (destination / "replay.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     if not report["replayVsReplay"]["identical"]:
         raise SystemExit("Replays diverged in the original - the stand is not deterministic")
@@ -490,7 +509,8 @@ def cmd_diff(args):
     # property of the emulator, recorded in replay.json, not an offset picked to make a diff pass,
     # and the raw first divergence at frame 1 is still reported.
     rr = replay.get("replayVsReplay") or {}
-    window_end = int(rr.get("powerOnWindowStart", 0)) + int(rr.get("powerOnWindowLines", 0)) - 1
+    legacy_end = int(rr.get("powerOnWindowStart", 0)) + int(rr.get("powerOnWindowLines", 0)) - 1
+    window_end = int(rr.get("powerOnWindowLastPoll", legacy_end))
     raw, raw_fields = scan(orig, ofull, port, pfull, 1)
     first, why = scan(orig, ofull, port, pfull, max(1, window_end + 1))
     out = session / "diff"
@@ -556,11 +576,13 @@ def cmd_selftest(args):
     inj.write_text("\n".join(lines) + "\n", encoding="utf-8")
     bi, bifull = read_trace(inj)
     found, why = scan(a, afull, bi, bifull, start)
+    rejected = not compare_traces([b_path, inj], allow_power_on_window=frame > 7)["identical"]
     report = {"session": str(session), "framesCompared": len(a), "skippedPowerOn": args.skip,
               "controlPair": {"firstDivergence": control, "fields": control_why},
               "injected": {"frame": frame, "edit": f"x +1 in the second replay at frame {frame}",
                            "firstDivergence": found, "fields": why},
-              "detected": control is None and found == frame}
+              "replayRejectedSingleEdit": rejected,
+              "detected": control is None and found == frame and rejected}
     (out / "selftest.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     if not report["detected"]:
@@ -571,21 +593,38 @@ BUFFER_STRIDE = 2048 + 2048 + 256 + 32
 BUFFER_SECTIONS = (("nametable", 2048, 4096), ("OAM", 4096, 4352), ("palette", 4352, 4384))
 
 
-def compare_buffer_bytes(original: bytes, port: bytes, start=1):
+def compare_buffer_bytes(original: bytes, port: bytes, start=1, end=None, baseline=None):
     """Compare byte streams, never their additive checksums. RAM outside the mapped fields is excluded."""
     if len(original) % BUFFER_STRIDE or len(port) % BUFFER_STRIDE:
         raise ValueError("Truncated buffer record")
-    count = min(len(original), len(port)) // BUFFER_STRIDE
+    available = min(len(original), len(port)) // BUFFER_STRIDE
+    if baseline is not None and not len(original) == len(port) == len(baseline):
+        raise ValueError("A baseline comparison requires three aligned captures of equal length")
+    count = available if end is None else end
+    if not 1 <= start <= count <= available:
+        raise ValueError("Buffer comparison range is outside the captured records")
     report = {"framesOriginal": len(original)//BUFFER_STRIDE, "framesPort": len(port)//BUFFER_STRIDE,
               "range": [start, count], "sections": {}}
     for name, lo, hi in BUFFER_SECTIONS:
         ah, bh = hashlib.sha256(), hashlib.sha256()
         matched = 0
         first = None
+        changes = {"corrected": 0, "regressed": 0, "stillDifferent": 0}
         for frame in range(start, count + 1):
             base = (frame - 1) * BUFFER_STRIDE
             a, b = original[base+lo:base+hi], port[base+lo:base+hi]
             ah.update(a); bh.update(b)
+            if baseline is not None:
+                previous = baseline[base+lo:base+hi]
+                if previous != b:
+                    for expected, old, new in zip(a, previous, b):
+                        if old != new:
+                            if new == expected:
+                                changes["corrected"] += 1
+                            elif old == expected:
+                                changes["regressed"] += 1
+                            else:
+                                changes["stillDifferent"] += 1
             if a == b:
                 matched += 1
             elif first is None:
@@ -593,12 +632,60 @@ def compare_buffer_bytes(original: bytes, port: bytes, start=1):
                 first = {"frame": frame, "offset": offset, "original": a[offset], "port": b[offset]}
         report["sections"][name] = {"matchingFrames": matched, "firstDifference": first,
                                      "originalSha256": ah.hexdigest(), "portSha256": bh.hexdigest()}
+        if baseline is not None:
+            report["sections"][name]["changedBytes"] = changes
     return report
+
+
+def compare_band_queue(original, queue, start, end):
+    """Identify $E698 descriptors from original RAM and compare through the terminator."""
+    if len(original) % BUFFER_STRIDE or len(queue) != 386 * (len(original) // BUFFER_STRIDE):
+        raise ValueError("Band queue and original must contain the same complete records")
+    rom, native = memoryview(original), memoryview(queue)
+    counts = {n: {"original": 0, "matching": 0} for n in (1, 2, 3)}
+    first_difference = None
+    for i in range(start - 1, end):
+        row = rom[i * BUFFER_STRIDE:(i + 1) * BUFFER_STRIDE]
+        passes = row[0x1F]
+        if row[0x19] != 1 or row[0xF0] or row[0x31] >= 7 or passes not in counts:
+            continue
+        step = -1 if row[0x2F] & 2 else 1
+        index = 0x360
+        for band in range(passes):
+            stage = (row[0x25] - step * (passes - band)) & 255
+            page = 0x2000 + (stage >> 7) * 0x400
+            y, column = stage & 7, (stage >> 4) & 7
+            x = column * 4 + ((stage >> 3) & 1) * 2
+            runs = [(page + tile_y * 32 + x, 2) for tile_y in range(y * 4, min(30, y * 4 + 4))]
+            runs.append((page + 0x3C0 + y * 8 + column, 1))
+            for address, length in runs:
+                if row[index:index + 3] != bytes((address >> 8, address & 255, length - 1)):
+                    break
+                index += 3 + length
+            else:
+                continue
+            break
+        else:
+            if row[index] != 0xFF:
+                continue
+            counts[passes]["original"] += 1
+            descriptor = row[0x360:index + 1]
+            at = i * 386
+            if native[at:at + 2] == b"\x01\x01" and native[at + 2:at + 2 + len(descriptor)] == descriptor:
+                counts[passes]["matching"] += 1
+            elif first_difference is None:
+                first_difference = {"record": i + 1, "bands": passes}
+    return {"byGroupSize": counts, "firstDifference": first_difference}
 
 
 def cmd_buffers(args):
     a, b = Path(args.original).read_bytes(), Path(args.port).read_bytes()
-    report = compare_buffer_bytes(a, b, args.start)
+    baseline = Path(args.baseline).read_bytes() if args.baseline else None
+    report = compare_buffer_bytes(a, b, args.start, args.end, baseline)
+    if args.band_queue:
+        if len(a) != len(b):
+            raise ValueError("Band queue comparison requires aligned original and port captures")
+        report["horizontalBands"] = compare_band_queue(a, Path(args.band_queue).read_bytes(), *report["range"])
     # Detector control: exchanging two unequal bytes preserves the sum but must fail byte equality.
     probe = bytearray(BUFFER_STRIDE); probe[2048:2050] = bytes((1,2))
     swapped = bytearray(probe); swapped[2048:2050] = bytes((2,1))
@@ -612,7 +699,7 @@ def cmd_buffers(args):
     print(json.dumps(report, indent=2))
 
 
-def compare_route_states(a, b, start, end, include_audio=False):
+def compare_route_states(a, b, start, end, include_audio=False, section_load=False):
     """Only explicitly mapped RAM fields; inactive object leftovers are outside this check."""
     if len(a) % BUFFER_STRIDE or len(b) % BUFFER_STRIDE:
         raise ValueError("Truncated buffer record")
@@ -633,6 +720,9 @@ def compare_route_states(a, b, start, end, include_audio=False):
     }
     if include_audio:
         groups["audio_persistent"] = [0xC0, *range(0xC7, 0xE4), *range(0x700, 0x780)]
+    if section_load:
+        groups["section_placements"] = [0x50, 0x4F0, 0x500, 0x510, 0x520, 0x66, 0x6D, 0x70, 0x71,
+                                        *range(0x4D5, 0x4E0), *range(0x595, 0x5A0)]
     report = {"framesOriginal":counts[0],"framesPort":counts[1],"range":[start,end],
               "scope":"Mapped fields only; object slots 1..15, all 27 fields $0400..$05A0 when active. No full-RAM or image identity claim.","groups":{}}
     if include_audio:
@@ -665,6 +755,108 @@ def compare_route_states(a, b, start, end, include_audio=False):
     return report
 
 
+def bonus_outcome(raw, start, end, behavior, tables):
+    """First revealed entrance, scored rewards and timed return in this pre-input window."""
+    index = behavior - 0x70
+    if not 0 <= index < 14:
+        raise ValueError("Expected a bonus door behavior in $70..$7D")
+    entry, resume, mode = (tables[i + index] for i in (0, 14, 28))
+    events = {}
+    scores = []
+    data = memoryview(raw)
+    for poll in range(start, end + 1):
+        offset = (poll - 1) * BUFFER_STRIDE
+        r = data[offset:offset + 2048]
+        if "revealed" not in events:
+            if poll == 1:
+                continue
+            previous = data[offset - BUFFER_STRIDE:offset - BUFFER_STRIDE + 2048]
+            for slot in range(5, 16):
+                if (previous[0x4E0 + slot] == r[0x4E0 + slot] == behavior
+                        and previous[0x4D0 + slot] == 0x80 and r[0x4D0 + slot] == 0x81
+                        and previous[0x400 + slot] & 0x08 and r[0x400 + slot] & 0x88 == 0x80):
+                    events["revealed"] = poll
+                    break
+        elif "entered" not in events:
+            if (r[0x50], r[0x5B], r[0x66], r[0x9C]) == (0x14, entry, mode, resume):
+                events.update(entered=poll, world=r[0x31], checkpoint=r[0x6D])
+        elif "returnRequested" not in events:
+            if r[0x6D] != events["checkpoint"]:
+                raise ValueError(f"Bonus overwrote the death checkpoint at poll {poll}")
+            if r[0x9C] != resume or (r[0x66] != mode and (r[0x66], r[0x5B]) != (0, resume)):
+                raise ValueError(f"Bonus ended without its timed return at poll {poll}")
+            if r[0x66] == mode and r[0x4E5] == 0x5E and r[0x4D5] & 0x80:
+                events.setdefault("timerStarted", poll)
+                score = "".join(str(digit & 15) for digit in r[0x5C4:0x5CE:2])
+                if not scores or scores[-1][1] != score:
+                    scores.append([poll, score])
+            if r[0x66] == 0 and r[0x5B] == resume:
+                events["returnRequested"] = poll
+        elif r[0x5B] == 0 and r[0x50] == 0 and r[0x400] & 0x80 and r[0x420] == 1:
+            events.update(controlRestored=poll, position=[r[0x4F0] | r[0x500] << 8, r[0x510] | r[0x520] << 8])
+            if r[0x6D] != events["checkpoint"] or r[0x31] != events["world"]:
+                raise ValueError("Bonus returned to a different world or checkpoint")
+            events["scoreAfterReturn"] = "".join(str(digit & 15) for digit in r[0x5C4:0x5CE:2])
+            if not scores or events["scoreAfterReturn"] != scores[-1][1]:
+                raise ValueError("Bonus score changed on return to the level")
+            break
+    if "timerStarted" not in events or "controlRestored" not in events or len(scores) < 2:
+        raise ValueError(f"Missing evidence of a scored bonus round trip: {events}, scores={scores}")
+    return {**events, "scoreChanges": scores}
+
+
+def cmd_bonus_clock(args):
+    """Compare the reached bank-1 $9350 controller slot with slots clock, one ordinary pass at a time."""
+    native = {}
+    with Path(args.port).open(newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            key = int(row["poll"]), int(row["slot"])
+            if key in native:
+                raise ValueError(f"Duplicate native poll/slot {key}")
+            native[key] = int(row["bank1SlotCycles"]), int(row["zoneCallCycles"])
+
+    counts = dict(controller=0, skippedZone=0, fallingSpawn=0, basketSpawn=0, timerTick=0, returnRequest=0)
+    differences = []
+    with Path(args.original).open(newline="", encoding="utf-8-sig") as f:
+        for poll, group in itertools.groupby(csv.DictReader(f), key=lambda r: int(r["poll"])):
+            rows = list(group)
+            bank = [r for r in rows if r["bank"] == "01"]
+            for entry in (r for r in bank if r["pc"] == "9350"):
+                index = int(entry["x"], 16)
+                physical = args.seed_after + poll - args.original_offset
+                cost, zone = native[physical, index]
+                # $8827..$8808 costs 16 on every non-final slot. The last slot returns in 21.
+                # The first slot follows the 10-cycle $8800 header instead of a previous slot.
+                start_pc = "8800" if index == 1 else "8827"
+                start = [int(r["cycle"]) for r in bank if r["pc"] == start_pc and
+                         (index == 1 or int(r["x"], 16) == index - 1) and int(r["cycle"]) < int(entry["cycle"])]
+                end = [int(r["cycle"]) for r in bank if r["pc"] == "8827" and
+                       int(r["x"], 16) == index and int(r["cycle"]) > int(entry["cycle"])]
+                if len(start) != 1 or len(end) != 1:
+                    raise ValueError(f"Incomplete or ambiguous bank-1 pass at native poll {physical}, slot {index}")
+                expected = end[0] - start[0] - (10 if index == 1 else 16) + (21 if index == 15 else 16)
+                counts["controller"] += 1
+                if expected != cost:
+                    differences.append({"poll": physical, "slot": index, "original": expected, "native": cost})
+                visited = {r["pc"] for r in bank if int(entry["cycle"]) <= int(r["cycle"]) < end[0]}
+                for pc, name in (("93D6", "fallingSpawn"), ("9440", "basketSpawn"),
+                                 ("9395", "timerTick"), ("93CD", "returnRequest")):
+                    counts[name] += pc in visited
+                branch = [r for r in rows if r["pc"] in ("CA75", "CA77", "CA79", "CA7C")]
+                if len(branch) >= 2 and int(branch[1]["a"], 16) & 0x80:
+                    if [r["pc"] for r in branch] != ["CA75", "CA77", "CA7C"]:
+                        raise ValueError(f"Incomplete or ambiguous zone branch at native poll {physical}")
+                    elapsed = int(branch[-1]["cycle"]) - int(branch[0]["cycle"])
+                    counts["skippedZone"] += 1
+                    if elapsed != 6 or zone != 0:
+                        differences.append({"poll": physical, "zoneBranchCycles": elapsed, "nativeCallCycles": zone})
+    if not counts["controller"] or counts["controller"] != counts["skippedZone"]:
+        raise ValueError(f"Missing controller or skipped-zone coverage: {counts}")
+    print(json.dumps({"counts": counts, "differences": differences}, indent=2))
+    if differences:
+        raise SystemExit(1)
+
+
 def cmd_states(args):
     a,b=Path(args.original).read_bytes(),Path(args.port).read_bytes()
     if args.audio:
@@ -673,8 +865,21 @@ def cmd_states(args):
             raise ValueError("Port capture does not declare --audio-state diagnostic fields")
     if args.end is None and len(a)!=len(b):
         raise ValueError("Different capture lengths; use an explicit diagnostic window")
-    report=compare_route_states(a,b,args.start,args.end or len(a)//BUFFER_STRIDE,args.audio)
+    report=compare_route_states(a,b,args.start,args.end or len(a)//BUFFER_STRIDE,args.audio,args.section_load)
+    if args.bonus_door is not None:
+        if sha256(ROM) != ROM_SHA256:
+            raise ValueError("Unexpected source ROM for the bonus door tables")
+        table = 16 + 0x4000 + (0x970C - 0x8000)
+        tables = ROM.read_bytes()[table:table + 42]
+        end = args.end or len(a) // BUFFER_STRIDE
+        original, port = (bonus_outcome(raw, args.start, end, args.bonus_door, tables) for raw in (a, b))
+        report["scoredBonus"] = {"original": original, "port": port, "matched": original == port}
+        interval = (original["timerStarted"], original["returnRequested"])
+        if interval == (port["timerStarted"], port["returnRequested"]):
+            report["timedRoomBuffers"] = compare_buffer_bytes(a, b, *interval)
     print(json.dumps(report,indent=2))
+    if args.bonus_door is not None and original != port:
+        raise SystemExit("Bonus route events differ")
     if not report["matched"]: raise SystemExit(1)
 
 
@@ -843,13 +1048,24 @@ def main():
     b.add_argument("--original", required=True)
     b.add_argument("--port", required=True)
     b.add_argument("--start", type=int, default=1, help="explicit diagnostic range start, no implicit skip")
+    b.add_argument("--end", type=int, help="last included record, numbered from 1")
+    b.add_argument("--baseline", help="aligned previous port capture for per-byte improvement and regression counts")
+    b.add_argument("--band-queue", help="aligned 386-byte records from buffers vram-queue to compare original pending mission column groups")
     b.set_defaults(func=cmd_buffers)
+    c = sub.add_parser("bonus-clock", help="compare reached $9350 slot prices and skipped $EDF1 calls")
+    c.add_argument("--original", required=True, help="frame_timing.lua CSV with controller and loop boundaries")
+    c.add_argument("--port", required=True, help="reached_body_aggregate slots clock CSV for the same input")
+    c.add_argument("--seed-after", type=int, default=0, help="original physical poll preceding the loaded state")
+    c.add_argument("--original-offset", type=int, default=0, help="original physical poll minus native poll")
+    c.set_defaults(func=cmd_bonus_clock)
     s = sub.add_parser("states", help="mapped player/HUD/progression and full active-object field comparison")
     s.add_argument("--original", required=True)
     s.add_argument("--port", required=True)
     s.add_argument("--start", type=int, default=1)
     s.add_argument("--end", type=int)
     s.add_argument("--audio", action="store_true", help="also compare persistent audio fields; requires --audio-state port capture and equal lengths")
+    s.add_argument("--section-load", action="store_true", help="include player position/state, bonus mode, death checkpoint, placement cursors and slot 5..15 state/index")
+    s.add_argument("--bonus-door", type=lambda value: int(value, 0), help="verify an entrance ($70..$7D), scored reward and timed return in both captures")
     s.set_defaults(func=cmd_states)
     s = sub.add_parser("health", help="diagnose heart tiles, RNG and item events in equal complete captures")
     s.add_argument("--original", required=True)
@@ -879,8 +1095,11 @@ def main():
     p.add_argument("session")
     p.add_argument("--runs", type=int, default=2)
     p.add_argument("--output", help="separate output root; preserve the session's existing replays")
+    p.add_argument("--capture-from", type=int, default=1, metavar="POLL",
+                   help="feed the whole track, start trace and binary records at this one-based poll")
     p.add_argument("--state", type=Path, help="start every replay from this .mss instead of reset")
     p.add_argument("--png", help="comma list of polls to dump as PNG during replay")
+    p.add_argument("--frame-stream", action="store_true", help="save each captured PNG in a single length-prefixed frames.pngs stream")
     p.add_argument("--full-every", type=int, default=60)
     p.add_argument("--timeout", type=int, default=0,
                    help="agent wall-clock cap (default: sized to the track, 1 s per 60 frames)")

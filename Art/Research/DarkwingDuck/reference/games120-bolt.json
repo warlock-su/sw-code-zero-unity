@@ -1,0 +1,49 @@
+{
+  "issue": "GAMES-120",
+  "previous": "games119-tas-start.json",
+  "date": "2026-11-29",
+  "unity": {
+    "editor": "6000.6.10f1",
+    "build": "build_9328344603cc",
+    "exe": "Art/Build/GAMES-120-Unity6000.6.10f1/DarkwingDuck.exe",
+    "manifestSha256": "b637c529f2010f163321077927382aa3fb40a99d852ca5472c4de2c2a5f9c9d9",
+    "coreAssemblySha256": "8d60c4ce79eb25efcea88604c3d9b6bacc759ec2ea22c328b5cb8b4214314202",
+    "errors": 0,
+    "warnings": 7,
+    "suite": {"cases": 24, "passed": 19, "strictPassed": 8},
+    "mission1Contracts": "PASS"
+  },
+  "tas4739M": {
+    "session": "Art/Playthroughs/TAS-4739M",
+    "inputSha256": "f4c6593d11b5c21de5b651b3719acfa6c6435cb97374a901998471cb65bf9f79",
+    "polls": 38650,
+    "nativeBuffersSha256": "6218ed15ee7a538aa22bca822ce83700ccb3fec986be41130d6ac417ba10b4dd",
+    "source": "Bank 7 $E782 streams a packed collision byte on each band. $E8C5/$E8D7 merge nibble pairs and $E9F9/$E9FE replace the pair at a neighboring edge. Bolt behavior 03 reads these bytes. The horizontal actor scan returns $10 penetration through $F744/$F7DE. Section entry at poll 4684 exercises the successful side contact.",
+    "originalOracles": ["USA Mesen full/replay1 from Mission2-Wolfduck (games119-tas-start.json)", "USA FCEUX 2.2.2 TAS-original/fceux1 (games118-mission4.json)"],
+    "collision": {"beforeAttachmentPoll":4184, "attachmentPoll":4185, "byte06E2":51, "boltParam0573":132, "matchingBytesOf256BothPollsInBothEmulators":256},
+    "firstCompletedWorldId": 2,
+    "firstCountIncrementPoll": 6157,
+    "heroPositionAndStateEqualToMesen": [8, 7689],
+    "heroPositionAndStateEqualToFceuxFromSelection": [857, 7689],
+    "firstHeroOrHealthDifferenceAfterLevelStart": 7690,
+    "firstRandomStateDifferenceAfterLevelStart": 7692,
+    "nextDifference": "At poll 7689, world 0, native slot 13 has live behavior 0E at X=$05A8 while Mesen and FCEUX have no actor there. At 7690 the native hero enters hurt state 06 and the originals remain in state 0B.",
+    "finalCount": 1,
+    "finalMask": 4,
+    "playerVsNative": {"stateSamples":48,"comparedFields":["world","completed","maskCompleted","x","y","state","scrollX","scrollY"],"indexFrames":22,"differences":0}
+  },
+  "threeMissionRecording": {
+    "session": "Art/Playthroughs/20261031T021326Z",
+    "polls": 77688,
+    "nativeBuffersSha256": "9409f0ca79ed0db23902f20e9cfd0c4070cfe5b2f5bfcb124f621a16e0558c92",
+    "identicalToPreviousNativeBuffer": true,
+    "clearCountIncrementPolls": [16786,41327,73824],
+    "bossDefeatPolls": [16024,40565,73062],
+    "nextWorldEntry":74402,
+    "mesenAgreement": "Selected gameplay fields in games119-tas-start.json from 8 to 77688, zero differences.",
+    "playerVsNative": {"stateSamples":34,"indexFrames":22,"differences":0},
+    "mesenRgbEqualPixelsOutOf61440":{"16024":61440,"40565":57039,"51159":61440,"73062":61440,"74402":61440,"77688":61440}
+  },
+  "fourOtherRecordings": {"polls":165914,"differentPollsForPreviousGameplayFields":0},
+  "coverageLimit": "The full TAS in this Player clears its first boss only. The collision window is consumed by behavior 03. Whole-page agreement was measured at the bolt, and some later capture pages still differ. Human playtest GAMES-116 targets the earlier build."
+}

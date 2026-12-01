@@ -8,7 +8,7 @@ namespace Darkwing.Core
     /// </summary>
     public sealed class SectionTable
     {
-        public const int Count = 42;          // ids 0..$29; id 0 is the $C2 stub
+        public const int Count = 0x2B;        // zero is unused; the final hidden door returns through $2A
 
         const int Tileset = 0xE5E7 - 0xC000;  // $36 metatile-set bank ($E38F is the first read)
         const int Cell    = 0xE497 - 0xC000;  // $22/$23 start cell
@@ -40,6 +40,8 @@ namespace Darkwing.Core
         public byte ChrRequest0(int id) => _b[Chr0 + id];      // $1A
         public byte ChrRequest1(int id) => _b[Chr1 + id];      // $1B
         public byte Flag3D(int id) => _b[Flag3DRow + id];         // $3D palette-patch script
+        public byte BgPaletteIndex(int id) => _b[BgPal + id];     // $E569,X → $C2F9
+        public byte SpritePaletteIndex(int id) => _b[SpPal + id]; // $E593,X → $C319
         public byte RingEvent(int id) => _b[RingEv + id];      // $D9
 
         /// <summary>$C2F9: four ASLs put index bit4 into carry (selects the $C45D

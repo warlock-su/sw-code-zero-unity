@@ -1,0 +1,59 @@
+{
+  "issue": "GAMES-128",
+  "date": "2026-11-29",
+  "base": "476336e5b88b873a01cba8cc11b80c22c30c7e5e with local port changes",
+  "previousMeasurement": "games128-steelbeak.json",
+  "unity": "6000.6.10f1",
+  "buildId": "build_0be3c9a90a6e",
+  "player": "Art/Build/GAMES-128-ending-Unity6000.6.10f1/DarkwingDuck.exe",
+  "manifestDirectory": "Art/Temp/GAMES-128/win-ending",
+  "binaryManifestSha256": "58f0ecdab1256a1965e6dbc052dc61a2fefe2c96cb0fa783991a47af5b59bfbc",
+  "sourceManifestSha256": "528b99e2fe9135ef16c497a56ce41d18010e625c9b545be40a42ae0f2a221097",
+  "binaryFilesVerified": 346,
+  "sourceFilesVerified": 798,
+  "warnings": 7,
+  "errors": 0,
+  "input": "Art/Playthroughs/TAS-4739M-Unity-seven/input.bin",
+  "inputSha256": "32816faa788fe807475172c6fbf87078cb7abe7d1555b776b9871463d484eb83",
+  "pollConvention": "One-based snapshots before consuming the indicated physical controller poll. Windows runs start at power-on through the scene launcher.",
+  "playerEvidence": "Art/Temp/GAMES-128/player-ending-seven",
+  "originalEvidence": {
+    "base": "Art/Temp/GAMES-128",
+    "cold": "Art/Temp/GAMES-124/original-a/replay1",
+    "dialog": "dialog-compare/replay1",
+    "road": "mesen-ending-confirm/replay1",
+    "continuedFrom": "Cold Mesen automatic state after physical poll 36059, SHA-256 d740c4ecfdf2303343a6988e417ab26b8f1e8fd026b0712ed3328d986f134205. 2941/2941 dialogue records matched the road replay prefix. The first 3141 road records matched the independent cold recording. Each record contains 4384 bytes.",
+    "fileNaming": "Use frame_<physical>.png in the cold replay and Player. For dialog and road replays subtract 36059 from the physical poll."
+  },
+  "rgbSamples": {
+    "columns": ["Mesen recording", "Mesen physical poll", "Windows physical poll"],
+    "identicalPixelsPerPair": 61440,
+    "pairs": [
+      ["dialog", 38633, 38612], ["dialog", 38634, 38613],
+      ["dialog", 38654, 38632], ["dialog", 38655, 38633],
+      ["road", 38686, 38664], ["dialog", 38971, 38949],
+      ["cold", 39200, 39178], ["road", 39850, 39828],
+      ["road", 40300, 40278], ["road", 41200, 41200], ["road", 43000, 43000]
+    ],
+    "samePhysicalPollMismatchedPixels": {"39850": 682, "40300": 1833, "43000": 0},
+    "comparisonExample": "python Art/Tools/DarkwingResearch/compare_frames.py Art/Temp/GAMES-128/mesen-ending-confirm/replay1/frame_6941.png Art/Temp/GAMES-128/player-ending-seven/frame_43000.png"
+  },
+  "gameplay": {
+    "sixClears": [6157, 11556, 17074, 22510, 28052, 33296],
+    "steelbeakDefeated": 38278,
+    "endingPhase": 38594,
+    "panelConfirmations": [38613, 38633],
+    "roadWorldSelected": 38664,
+    "motorcycleAnimationSeeded": 38949,
+    "gameCompletedFlagFF": {"windows": 40321, "mesen": 40343},
+    "final": {"poll": 43000, "world": 11, "completedRegularMissions": 6, "completedMask": 63, "endingStage": 6, "gameCompletedFlag": 255},
+    "neutralTail": "An independent cold Windows replay with all buttons released after poll 38633 matched all 59 snapshots and the final state."
+  },
+  "regressions": {
+    "sixPriorWindowsProfiles": "All 270 snapshots and six final states matched every previously exported field in build_db7c6cc925bd. The unmodified 77688-poll human recording completed three missions.",
+    "nativeFramebuffersIdenticalToWindows": 22,
+    "seededFixtures": {"cases": 24, "passed": 19, "strictPassed": 8, "executionErrors": 0},
+    "contractGroupsPassed": 18
+  },
+  "remainingScope": "The standing final image is exact at both shared physical polls. Moving images retain a 21-22 poll timing difference across the ending. The comparison covers sampled images and progression, and leaves full audio, secrets, bonus areas and strict fixture differences open."
+}

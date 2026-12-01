@@ -1,6 +1,8 @@
-$exe = "C:\Program Files\Unity\Hub\Editor\6000.6.5f1\Editor\Unity.exe"
-$proj = "D:\Art\SW Code Zero Unity"
-$log = "D:\Art\SW Code Zero Unity\Logs\Editor-reopen3.log"
+$proj = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
+$versionPath = Join-Path $proj 'ProjectSettings/ProjectVersion.txt'
+$version = (Select-String -LiteralPath $versionPath -Pattern '^m_EditorVersion: (\S+)$').Matches.Groups[1].Value
+$exe = Join-Path $env:ProgramFiles "Unity/Hub/Editor/$version/Editor/Unity.exe"
+$log = Join-Path $proj 'Logs/Editor-reopen3.log'
 $argLine = '-projectPath "' + $proj + '" -acceptSoftwareTermsForThisRunOnly -logFile "' + $log + '"'
 $p = Start-Process -FilePath $exe -ArgumentList $argLine -WorkingDirectory $proj -PassThru
 Write-Output ("pid=" + $p.Id + " args=" + $argLine)

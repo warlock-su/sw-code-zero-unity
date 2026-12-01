@@ -2,8 +2,9 @@ local root = 'D:/Art/SW Code Zero Unity/'
 local function env(name) return os and os.getenv and os.getenv(name) end
 local first = tonumber(TIMING_FIRST_POLL or env('TIMING_FIRST_POLL')) or 0
 local last = tonumber(TIMING_LAST_POLL or env('TIMING_LAST_POLL'))
-local instructions = (TIMING_MODE or env('TIMING_MODE')) == 'loader'
-local resident = (TIMING_MODE or env('TIMING_MODE')) == 'resident'
+local mode = TIMING_MODE or env('TIMING_MODE')
+local instructions = mode == 'loader'
+local resident = mode == 'resident'
 local tracePpu = env('TIMING_PPU') == '1'
 local padFirst = tonumber(env('TIMING_PAD_FIRST'))
 local padLast = tonumber(env('TIMING_PAD_LAST'))
@@ -42,10 +43,19 @@ end
 local marks = {0xC000,0xC023,0xC0A1,0xC0BF,0xC0DC,0xC0F6,0xC0F9,0xC114,
     0xFECF,0xC162,0xCAE2,0xCA40,0xCA59,0xCA6B,0xCA79,0xCA7C,0xCA84,
     0xCA8C,0xCABB,0xCAD1,0xCAD8,0xCADF,0xE698,0xE7C6,0xEA36,0xFF06,0xFF17,0xFF19,0xF850}
+if mode == 'controller' then marks = {0xC000,0xC114,0xC162} end
 local selected = {}
+local instructionPolls = {}
+for value in string.gmatch(env('TIMING_INSTRUCTION_POLLS') or '', '[^, ]+') do
+    instructionPolls[assert(tonumber(value))] = true
+end
+local detailCallback
 for _,pc in ipairs(marks) do selected[pc] = true end
 for value in string.gmatch(env('TIMING_EXTRA_PCS') or '', '[^, ]+') do selected[assert(tonumber(value,16))] = true end
-if instructions or resident then
+if next(instructionPolls) then
+    -- Installed at the input boundary only for the requested physical frames.
+    -- Long cold replays retain full execution order without tracing earlier frames.
+elseif instructions or resident then
     emu.addMemoryCallback(function(address)
         if address == 0xC000 then inNmi = true; log(address); return end
         if address == 0xC114 then log(address); inNmi = false; return end
@@ -59,6 +69,12 @@ end
 emu.addEventCallback(function()
     if finished then return end
     poll = poll + 1
+    if instructionPolls[poll] and not detailCallback then
+        detailCallback = emu.addMemoryCallback(function(address) log(address) end,emu.callbackType.exec,0x8000,0xFFFF)
+    elseif detailCallback and not instructionPolls[poll] then
+        emu.removeMemoryCallback(detailCallback,emu.callbackType.exec,0x8000,0xFFFF)
+        detailCallback = nil
+    end
     log(0)
     if poll > (last or #input) then finished = true; out:close(); emu.stop(); return end
     local buttons = {}

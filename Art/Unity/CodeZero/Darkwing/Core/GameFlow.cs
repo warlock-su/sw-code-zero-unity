@@ -94,6 +94,14 @@ namespace Darkwing.Core
             return m >= 0 && (World.CompletedMask & (1 << m)) == 0;
         }
 
+        private void RecordMapClear(byte mission)
+        {
+            // $A13F/$A19B skip $A1D4 on the one-bubble map. $A1D2 skips it at power-on.
+            if (World.CompletedCount != 0 && World.CompletedCount != 6 &&
+                (World.LastOutcome & 0x80) == 0 && mission <= 6)
+                World.CompletedMask |= (byte)(1 << mission);
+        }
+
         /// <summary>
         /// One frame of flow logic. Pad bits are the NES strobe byte ($14):
         /// A=$80, B=$40, Select=$20, Start=$10, Up=$08, Down=$04, Left=$02, Right=$01
@@ -214,21 +222,17 @@ namespace Darkwing.Core
                 case Phase.MissionCleared:
                     if (PhaseFrames == 1)
                     {
-                        int mission = World.CurrentWorld;
+                        byte mission = World.CurrentWorld;
                         // $D838 LDA $31 / CMP #$06 / BCS $D841 — the ending branch is gated on the
                         // world id just cleared, not on the $69 mask. $D95B INC $38 and the $A100
                         // map rebuild live in the $D8D1 tail, so the ending path takes neither.
                         if (mission >= 6) { SetPhase(Phase.Ending); break; }
                         World.CompletedCount++;                 // $D95B INC $38
                         EnterMap();
-                        // $A1D0/$A5AB: counted at map init, only when $F8 bit7 is clear
-                        if ((World.LastOutcome & 0x80) == 0) World.CompletedMask |= (byte)(1 << mission);
+                        RecordMapClear(mission);
                     }
                     break;
 
-                case Phase.Ending:
-                    StepEnding(held);
-                    break;
             }
             return Stage;
         }
@@ -363,89 +367,128 @@ namespace Darkwing.Core
             if (text.SfxToPlay != 0) _game.PlaySfx(text.SfxToPlay);
         }
 
-        private int _endStage;          // $D841/$D86F/$D8A5 blocks, then the $D8D0 RTS
-        private int _endDelay;          // a $FEFF count: $D89D = $1E (30), $9280 = $F0 (240)
-
-        /// <summary>
-        /// $D841-$D8D0, the ending reached by $D838 <code>LDA $31 / CMP #$06 / BCS $D841</code>.
-        /// Three blocks, each with the same prologue ($C970 fade/clear, $97=$04 + $C21E, the four
-        /// scroll mirrors zeroed, a $C1BA nametable fill) and a bank-2 body:
-        ///   block 1  $D85B $C1BA($20,$00,$00), $62=$11, $FF55(#$02), $8000 with X=$05
-        ///            (records at $89BE), $A900 (palette $A94C/$A95C, slot 1 anim $56 at
-        ///            ($7C,$5B), $1B=$9E/$1A=$8C) then its $AA00 dialog;
-        ///   block 2  $D883 $C1BA($20,$02,$00), $62=$09, X=$04 (records at $87C8), $9E00
-        ///            (palette $9E68/$9E78, slots 1-2 anims $AF/$B0, $1B=$9B/$1A=$84), its dialog,
-        ///            then $D89D LDX #$1E / JSR $FEFF (30 frames) and $D8A2 JSR $C95C;
-        ///   block 3  $D8B6 $31=$0B, $D8BA JSR $DD57, $D8C2 JSR $9280 — which opens with
-        ///            LDX #$F0 / JSR $FEFF (240 frames), then seeds slots 1-5 ($2F/$AE/$C6/$C5),
-        ///            the sprite palette $93B8 and $18=$FF. $D8CD LDA #$FF / STA $65 is the
-        ///            game-completed flag; its readers are not ported yet (GAPS G69).
-        /// Every address above is in disasm/flat_bank7.txt:2998-3059 and flat_bank2.txt, and all
-        /// palette/record/CHR bytes are read from prg_bank2.bytes at run time, never hardcoded.
-        /// There is no ending capture, so this is verified as instruction-for-instruction parity
-        /// plus a rendered screen, not frame-exactly against the original ROM.
-        /// </summary>
-        private void StepEnding(byte held)
+        private enum EndingStep
         {
-            var text = _game.Text;
-            switch (_endStage)
+            StartFade, PanelFade, DrawPanel, ShowPanel, PanelWalk, OpenText, ReadText,
+            PanelHold, RoadFade, RoadClear, LoadRoad, StreamRoad, RoadHold,
+            Ride, Finished
+        }
+
+        private EndingStep _endingStep;
+        private bool _secondPanel;
+        private long _panelDrawThrough;
+        private int _endDelay;
+
+        // $D841-$D8D0 owns the process through both dialogs, the world loader and the road animation.
+        private void StepResidentEnding(NesButtons pad)
+        {
+            byte pressed = ResidentPad(pad);
+            PhaseFrames++;
+            switch (_endingStep)
             {
-                case 0:                                     // block 1 ($D841-$D86C)
-                    _game.EndingFadeOutAndClear();           // $D841 JSR $C970
-                    _game.RunBank2Task(5);                   // $D867 LDX #$05 / JSR $8000
-                    _game.EndingSceneA900();                 // $D86C JSR $A900 (sans its $AA00)
-                    World.StreamId = 0x11;                   // $D860 LDA #$11 / STA $62
-                    if (text != null) text.Start(0x11);       // $D86C's tail: JSR $AA00
-                    _endStage = 1;
-                    break;
-                case 1:                                     // resident inside $AA00
-                    if (text == null || !text.Running) { _endStage = 2; break; }
-                    StepText(text, held);
-                    break;
-                case 2:                                     // block 2 ($D86F-$D89A)
-                    _game.EndingFadeOutAndClear();           // $D86F JSR $C970
-                    _game.FillVramPages(0x20, 0x02, 0x00);   // $D883-$D889
-                    _game.RunBank2Task(4);                   // $D897 LDX #$04 / JSR $8000
-                    _game.EndingScene9E00();                 // $D89A JSR $9E00 (sans its $AA00)
-                    World.StreamId = 0x09;                   // $D88E LDA #$09 / STA $62
-                    if (text != null) text.Start(0x09);
-                    _endStage = 3;
-                    break;
-                case 3:
-                    if (text == null || !text.Running)       // $D89D LDX #$1E / JSR $FEFF
+                case EndingStep.StartFade:
+                    _game.CommitVictoryFadeEntry(true);
+                    _game.BeginResidentFade(false);
+                    _endingStep = EndingStep.PanelFade;
+                    return;
+                case EndingStep.PanelFade:
+                    if (_game.TickResidentDrawFade()) _endingStep = EndingStep.DrawPanel;
+                    return; // $C973 yields once more before blanking
+                case EndingStep.DrawPanel:
+                    _game.RenderOff();
+                    _game.FillVramPages(0x20, 0, 0);
+                    _game.ClearObjectRamAndScroll();
+                    _game.Oam.HudActive = false;
+                    _game.Oam.PrimeShadowCursor(4);
+                    _game.Oam.HideShadow();
+                    _game.FillVramPages(0x20, (byte)(_secondPanel ? 2 : 0), 0);
+                    World.StreamId = (byte)(_secondPanel ? 9 : 0x11);
+                    _panelDrawThrough = _game.StartEndingPanelDraw(_secondPanel ? 4 : 5);
+                    // Both $C1BA fills plus the bank-2 tile writes span a vblank. The NMI
+                    // returns inside $8000 with rendering off and without a controller read.
+                    _endingStep = EndingStep.ShowPanel;
+                    return;
+                case EndingStep.ShowPanel:
+                    _game.DrawBank2Task(_secondPanel ? 4 : 5, _panelDrawThrough, long.MaxValue);
+                    if (_secondPanel) _game.EndingScene9E00();
+                    else _game.EndingSceneA900();
+                    _game.FinishInlineDraw();
+                    _endingStep = EndingStep.PanelWalk;
+                    return; // $F90C ends at $FF06
+                case EndingStep.PanelWalk:
+                    _game.ResidentWalk();
+                    _game.CommitMapFlight(ResetResidentTiming.MapEntryWalk(_game.Oam.WalkCycles));
+                    _endingStep = EndingStep.OpenText;
+                    return;
+                case EndingStep.OpenText:
+                    _game.CommitMapFlight(ResetResidentTiming.EndingOpenText(_secondPanel));
+                    _game.Text.Start(World.StreamId);
+                    _endingStep = EndingStep.ReadText;
+                    return; // $AA00 calls $AADD, whose final instruction yields
+                case EndingStep.ReadText:
+                    if (_game.Text.Yielding && _game.Text.ByteIndex == 0 && (pressed & 0x10) != 0)
+                        _game.CommitEndingSkip(_secondPanel);
+                    StepText(_game.Text, pressed);
+                    if (_game.Text.Running)
                     {
-                        _endStage = 4;
-                        _endDelay = 30;
-                        _game.EndingYieldOnly = true;
+                        if (_game.Text.WalkRequired) _game.ResidentWalk();
+                        return;
                     }
-                    else StepText(text, held);
-                    break;
-                case 4:
-                    if (--_endDelay > 0) break;
-                    _game.EndingYieldOnly = false;
-                    _game.ClearObjectRamAndScroll();         // $D8A2 JSR $C95C
-                    World.CurrentWorld = 0x0B;               // $D8B6 LDA #$0B / STA $31
-                    _game.LoadWorld(_decoder, 0x0B);         // $D8BA JSR $DD57
-                    _game.WorldRunning = false;              // $9280's own LDX #$F0 hold is
-                    _game.EndingScreen = true;               // resident: ProcessYield only
-                    _game.EndingYieldOnly = true;
-                    _endDelay = 240;                         // $9282/$9280 JSR $FEFF
-                    _endStage = 5;
-                    break;
-                case 5:
-                    if (--_endDelay > 0) break;
-                    _game.EndingYieldOnly = false;
-                    _game.EndingScene9280();                 // $D8C2 JSR $9280's seeds
-                    _game.PlaySound(0x00);                   // $D8C9 JSR $F84E with A=$00
-                    World.GameCompletedFlag = 0xFF;          // $D8CD LDA #$FF / STA $65
-                    _game.WorldRunning = true;               // $D8D0 RTS → the main loop's engine
-                    _game.EndingScreen = false;
-                    _endStage = 6;
-                    break;
-                case 6:
-                    // Post-RTS: scene $0B runs on the world engine. $65's title-screen readers and
-                    // the $F51B flight inside $9280's $04D0&$0F==2 branch are not ported (G69/task 6).
-                    break;
+                    if (!_secondPanel)
+                    {
+                        _secondPanel = true;
+                        _game.BeginResidentFade(false);
+                        _endingStep = EndingStep.PanelFade;
+                        return;
+                    }
+                    _endDelay = 30;
+                    _endingStep = EndingStep.PanelHold;
+                    return;
+                case EndingStep.PanelHold:
+                    _game.CommitEndingPanelDelay(_endDelay);
+                    if (--_endDelay != 0) return;
+                    _game.ClearObjectRamAndScroll();
+                    _game.Oam.PrimeShadowCursor(4);
+                    _game.Oam.HideShadow();
+                    World.CurrentWorld = 0x0B;
+                    _game.BeginResidentFade(false);
+                    _endingStep = EndingStep.RoadFade;
+                    return;
+                case EndingStep.RoadFade:
+                    if (!_game.TickWorldLoadFade()) return;
+                    _game.Objects.ClearForSectionLoad();
+                    _game.Oam.HideShadow();
+                    _endingStep = EndingStep.RoadClear;
+                    return;
+                case EndingStep.RoadClear:
+                    _game.CommitWorldLoadYield();
+                    _endingStep = EndingStep.LoadRoad;
+                    return; // $DD5A
+                case EndingStep.LoadRoad:
+                    _game.BeginSceneLoad(_decoder, World.CurrentWorld);
+                    _endingStep = EndingStep.StreamRoad;
+                    return;
+                case EndingStep.StreamRoad:
+                    if (!_game.TickSceneLoad()) return;
+                    _endDelay = 0xF0;  // $9280 waits on the loaded background
+                    _endingStep = EndingStep.RoadHold;
+                    return;
+                case EndingStep.RoadHold:
+                    if (--_endDelay != 0) return;
+                    _game.EndingScene9280();
+                    _game.ResidentWalk();
+                    _endingStep = EndingStep.Ride;
+                    return;
+                case EndingStep.Ride:
+                    if (_game.StepEndingRide()) return;
+                    _game.PlaySound(0);
+                    World.GameCompletedFlag = 0xFF;
+                    _game.Player.LevelActive = -1;
+                    _endingStep = EndingStep.Finished;
+                    goto case EndingStep.Finished;
+                case EndingStep.Finished:
+                    EnemyBehaviors.AdvanceRng(); // $C9AC/$CA43 skip directly to $CAD8 while $65 is negative
+                    return;
             }
         }
 
@@ -500,7 +543,14 @@ namespace Darkwing.Core
             Stage = next;
             PhaseFrames = 0;
             _promptOpen = false;
-            if (next == Phase.Ending) { _endStage = 0; _endDelay = 0; }
+            if (next == Phase.Ending)
+            {
+                _secondPanel = false;
+                _endingStep = EndingStep.StartFade;
+                _endDelay = 0;
+                _game.WorldRunning = false;
+                _game.ResidentProcess = StepResidentEnding;
+            }
         }
 
         /// <summary>Host calls this on the frame the mission's final boss dies ($B39E path).</summary>
@@ -508,7 +558,15 @@ namespace Darkwing.Core
 
         /// <summary>Which $D841/$D86F/$D8A5 step the ending body is on (0-6, 6 = after the
         /// $D8D0 RTS) and how many $FEFF frames are left in it — exposed for FlowVerify.</summary>
-        public int EndingStage => _endStage;
+        public int EndingStage => _endingStep switch
+        {
+            EndingStep.Finished => 6,
+            EndingStep.RoadHold or EndingStep.Ride => 5,
+            EndingStep.PanelHold or EndingStep.RoadFade or EndingStep.RoadClear
+                or EndingStep.LoadRoad or EndingStep.StreamRoad => 4,
+            EndingStep.OpenText or EndingStep.ReadText => _secondPanel ? 3 : 1,
+            _ => _secondPanel ? 2 : 0
+        };
         public int EndingDelay => _endDelay;
     }
 }

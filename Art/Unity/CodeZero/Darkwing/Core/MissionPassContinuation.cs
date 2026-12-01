@@ -54,6 +54,16 @@ namespace Darkwing.Core
 
         public void Finish() => AdvanceTo(int.MaxValue);
 
+        internal void AdvanceBeforeInput(long sampleCycle)
+        {
+            while (Active && (long)Cycles + _nextCycles < sampleCycle)
+            {
+                Cycles += _nextCycles;
+                NextInstruction();
+            }
+            _player.Flags = _player.Objects.Slots[0].Flags;
+        }
+
         private void NextInstruction()
         {
             if (_execution.MoveNext()) _nextCycles = _execution.Current;

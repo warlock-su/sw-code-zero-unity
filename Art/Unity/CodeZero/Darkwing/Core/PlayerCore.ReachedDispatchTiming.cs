@@ -17,9 +17,8 @@ namespace Darkwing.Core
                 if (State != 0x0B && State != 0x10) throw new NotSupportedException("D626 state outside 0B/10 slice");
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
                 if ((Flags & 0x20) != 0) throw new NotSupportedException("EB52 pre-hook flag");
-                // $D642 tests only $14&$08; a fresh B belongs to $D79E below, so it is not refused here.
-                if ((pressed & 0x08) != 0) throw new NotSupportedException("D642 fresh up/reach pose");
-                if (Objects.Slots[0].AnimNumber == 0x0D) throw new NotSupportedException("D756 reach pose");
+                byte animation = Objects.Slots[0].AnimNumber, animFrame = Objects.Slots[0].AnimFrame;
+                bool freshReach = (pressed & 8) != 0;
                 bool rising = YVelInt >= 0;
                 int fractionY = YFrac - YVelFrac;
                 int lowY = (byte)((byte)Y - (byte)YVelInt - (fractionY < 0 ? 1 : 0));
@@ -40,7 +39,6 @@ namespace Darkwing.Core
                 int nextY = rowY << 8 | lowY;
                 int velocity = (((byte)YVelInt << 8 | YVelFrac) - GravityFrac) & 65535;
                 bool afterRising = (velocity & 0x8000) == 0;
-                if (State == 0x10 && !afterRising) throw new NotSupportedException("D6B6/D725 state-10 falling slice");
                 int gravity = 4 + 2 + 3 + 5 + 4 + 2 + 5 + ScrollBranch(0xF5EB, 0xF5FB, afterRising);
                 if (!afterRising)
                 {
@@ -53,10 +51,36 @@ namespace Darkwing.Core
                 dispatch += 2 + 2 + 5 + 2 + 5 + 3 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
                 dispatch += 4 + ScrollBranch(0xD629, 0xD636, !rising);
                 dispatch += rising ? 2 + 3 + 2 + 3 + 3 : 2 + 3 + 2 + 3;
-                dispatch += 3 + 2 + ScrollBranch(0xD642, 0xD650, true) + 6 + 6;
-                int probeCost = ExpandedProbeSet(X, nextY, rising ? 9 : 6, out int probe, out int lastProbeY);
+                dispatch += 3 + 2 + ScrollBranch(0xD642, 0xD650, !freshReach);
+                if (freshReach)
+                {
+                    dispatch += 4 + 2 + ScrollBranch(0xD649, 0xD650, animation == 0x0D);
+                    if (animation != 0x0D)
+                    {
+                        dispatch += 2 + 6 + 4 + 2 + 4 + 4 + 6; // $D64B/$FA78
+                        animation = 0x0D;
+                        animFrame = 0;
+                    }
+                }
+                dispatch += 6 + 6;
+                int probeCost = ExpandedProbeSet(X, nextY, rising ? 9 : 6, out int probe, out int lastProbeY, allowedMaximum: 3);
                 dispatch += 3 + 2 + ScrollBranch(0xD65A, 0xD65F, probe != 3);
-                if (probe >= 3) throw new NotSupportedException("D65C solid/hazard ceiling");
+                if (probe == 3)
+                {
+                    // $D65C jumps directly to the common class-3 landing at $D711. The branch
+                    // on $0560 uses the velocity after gravity, not the value at handler entry.
+                    dispatch += 3 + 2 + 3 + 3 + 4 + ScrollBranch(0xD71A, 0xD71F, afterRising);
+                    if (afterRising)
+                    {
+                        dispatch += 6 + 18 + 3 + PlayerSnapDown(ref nextY, lastProbeY & 15);
+                    }
+                    else
+                    {
+                        dispatch += 3 + PlayerSnapUp(ref nextY, lastProbeY & 15);
+                    }
+                    cycles = dispatch + vertical + probeCost;
+                    return true;
+                }
                 dispatch += 2 + ScrollBranch(0xD661, 0xD666, true);
                 dispatch += 4 + ScrollBranch(0xD669, 0xD671, afterRising);
                 if (!afterRising)
@@ -72,7 +96,23 @@ namespace Darkwing.Core
                             if (integerVelocity != 0xFE)
                             {
                                 dispatch += ScrollBranch(0xD6F9, 0xD725, integerVelocity >= 0xFE);
-                                if (integerVelocity >= 0xFE) dispatch += 3 + 2 + ScrollBranch(0xD729, 0xD6FB, true);
+                                if (integerVelocity >= 0xFE)
+                                {
+                                    dispatch += 3 + 2 + ScrollBranch(0xD729, 0xD6FB, State != 0x10);
+                                    if (State == 0x10)
+                                    {
+                                        // $EB6B stored the middle point of this frame's $D653 scan in $43.
+                                        ExpandedPoint(X, nextY, rising ? 10 : 7, out _, out int middle, out _);
+                                        dispatch += 3 + ScrollBranch(0xD72D, 0xD6FB, middle == 0);
+                                        if (middle != 0)
+                                        {
+                                            if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
+                                            dispatch += 2 + 3 + 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value) + 6 + 18 + 6;
+                                            cycles = dispatch + vertical + probeCost;
+                                            return true;
+                                        }
+                                    }
+                                }
                             }
                         }
                         if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
@@ -91,21 +131,93 @@ namespace Darkwing.Core
                 if (afterRising) dispatch += 3;
                 else
                 {
-                    byte animation = Objects.Slots[0].AnimNumber;
-                    if (animation is 0x0E or 0x0F) throw new NotSupportedException("D69E shot-pose countdown");
-                    dispatch += 4 + 2 + ScrollBranch(0xD67E, 0xD69E, false) + 2 + ScrollBranch(0xD682, 0xD69E, false);
-                    dispatch += 2 + ScrollBranch(0xD686, 0xD68A, false) + ScrollBranch(0xD688, 0xD6AC, true);
-                    dispatch += 2 + 6 + 4 + 2 + 4 + 4 + 6;
-                    pair = ExpandedRejectedVerticalPair(X, nextY);
-                    dispatch += 6 + ScrollBranch(0xD6B4, 0xD709, false) + 3 + 2 + ScrollBranch(0xD6BA, 0xD6C7, true);
+                    dispatch += 4 + 2 + ScrollBranch(0xD67E, 0xD69E, animation == 0x0F);
+                    if (animation != 0x0F) dispatch += 2 + ScrollBranch(0xD682, 0xD69E, animation == 0x0E);
+                    bool resetPose = false;
+                    if (animation is 0x0E or 0x0F)
+                    {
+                        dispatch += 4 + 2 + ScrollBranch(0xD6A3, 0xD6B1, animFrame != 1);
+                        if (animFrame == 1)
+                        {
+                            resetPose = Objects.Slots[0].AnimTimer == 2;
+                            dispatch += 4 + 2 + ScrollBranch(0xD6AA, 0xD6B1, !resetPose);
+                        }
+                    }
+                    else
+                    {
+                        dispatch += 2 + ScrollBranch(0xD686, 0xD68A, animation == 0x0D);
+                        if (animation == 0x0D)
+                        {
+                            dispatch += 4 + 2 + ScrollBranch(0xD68F, 0xD6B1, animFrame != 3);
+                            if (animFrame == 3) { dispatch += 2 + 4 + 2 + 4 + 3; animFrame = 1; }
+                        }
+                        else
+                        {
+                            dispatch += ScrollBranch(0xD688, 0xD6AC, true);
+                            resetPose = true;
+                        }
+                    }
+                    if (resetPose)
+                    {
+                        dispatch += 2 + 6 + 20;  // $D6AC LDA #$12, JSR $FA78
+                        animation = 0x12;
+                    }
+                    pair = ExpandedVerticalPair(X, nextY, out bool standing, out int lift);
+                    dispatch += 6 + ScrollBranch(0xD6B4, 0xD709, standing);
+                    if (standing)
+                    {
+                        // $D7D8 limits $11 to four pixels and adjusts the row on a low-byte borrow.
+                        bool capped = lift > 4;
+                        bool borrow = (byte)nextY < Math.Min(lift, 4);
+                        dispatch += 6 + 2 + 3 + (capped ? 2 + 3 : 3) + 4 + 2 + 3 + 4
+                            + (borrow ? 2 + 2 + 4 + 4 + 2 + 4 : 3) + 6 + 2 + 3 + 6;
+                        cycles = dispatch + vertical + probeCost + pair;
+                        return true;
+                    }
+                    dispatch += 3 + 2 + ScrollBranch(0xD6BA, 0xD6C7, State == 0x0B);
+                    if (State == 0x10)
+                    {
+                        // $D6BC-$D6C4: state $10 replaces the initial $10 class with a second
+                        // $EB52 scan at $40=$3A before any of the D6C7 landing class tests.
+                        dispatch += 2 + 3 + 2 + 3 + 6;
+                        probeCost += ExpandedProbeSet(X, nextY, 0x3A, out probe, out lastProbeY, allowedMaximum: 3);
+                        if (probe == 1) throw new NotSupportedException("D6C7 state-10 secondary landing class 1");
+                    }
                     if (!(_tiles is LevelTileMap map)) throw new NotSupportedException("D6C9 grid pointer unavailable");
                     dispatch += 3 + 5 + (((map.World.GridAddress & 255) + CellIndex > 255) ? 1 : 0) + 2;
                     dispatch += ScrollBranch(0xD6CD, 0xD6D6, CellGridByte != 0x90);
                     if (CellGridByte == 0x90) throw new NotSupportedException("D6CF world-cell90 landing");
-                    dispatch += 3 + 2 + ScrollBranch(0xD6DA, 0xD711, false) + 2 + ScrollBranch(0xD6DE, 0xD6EB, false);
-                    dispatch += 2 + ScrollBranch(0xD6E2, 0xD6FB, false) + 2 + ScrollBranch(0xD6E6, 0xD73C, false) + 3;
+                    dispatch += 3 + 2 + ScrollBranch(0xD6DA, 0xD711, false) + 2 + ScrollBranch(0xD6DE, 0xD6EB, probe == 2);
+                    if (probe == 2)
+                    {
+                        dispatch += 3 + 3 + 2 + ScrollBranch(0xD7C4, 0xD7B7, State != 0x10);
+                        if (State == 0x10)
+                        {
+                            // Catch the overhead bar: $F850 sound, $FA78 hang pose, $F607 velocity.
+                            if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
+                            dispatch += 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value)
+                                + 2 + 3 + 2 + 6 + 20 + 6 + 18 + 6;
+                        }
+                        else dispatch += 2 + 3 + 6 + PlayerSnapUp(ref nextY, lastProbeY & 15) + 2 + 6;
+                        cycles = dispatch + vertical + probeCost + pair;
+                        return true;
+                    }
+                    dispatch += 2 + ScrollBranch(0xD6E2, 0xD6FB, probe==3);
+                    if (probe==3)
+                    {
+                        if (!audioQueueAccepts.HasValue) throw new NotSupportedException("D6FD landing sound queue");
+                        dispatch+=2+6+ExpandedQueueCycles(audioQueueAccepts.Value)+2+3+3+3+PlayerSnapUp(ref nextY,lastProbeY&15);
+                        cycles=dispatch+vertical+probeCost+pair;
+                        return true;
+                    }
+                    dispatch += 2 + ScrollBranch(0xD6E6, 0xD73C, false) + 3;
                 }
-                dispatch += 4 + 2 + ScrollBranch(0xD75B, 0xD76E, true);
+                dispatch += 4 + 2 + ScrollBranch(0xD75B, 0xD76E, animation != 0x0D);
+                if (animation == 0x0D)
+                {
+                    dispatch += 4 + 2 + ScrollBranch(0xD762, 0xD76E, animFrame != 3);
+                    if (animFrame == 3) dispatch += 2 + 4 + 2 + 4;
+                }
                 int direction = held & 3;
                 dispatch += 2 + 3 + 2 + ScrollBranch(0xD774, 0xD79A, direction == 0);
                 int horizontal = 0;
@@ -122,10 +234,8 @@ namespace Darkwing.Core
                         if (lowX < 0) integrateX += 4 + 2 + 5;
                         integrateX += 6;
                         int horizontalPair = TimingRejectedHorizontalPair(nextX, nextY);
-                        int side = ExpandedProbeSet(nextX, nextY, 2, out int sideClass, out _);
-                        if (sideClass >= 3) throw new NotSupportedException("F2A3 solid side snap");
-                        ExpandedPoint(nextX, nextY, 5, out _, out int extraClass, out _);
-                        if (extraClass >= 3) throw new NotSupportedException("F254 native extra side snap");
+                        // $D795 starts at probe point 2. Classes 0..2 all skip the $ED9D snap at $F2A1.
+                        int side = ExpandedProbeSet(nextX, nextY, 2, out _, out _, allowedMaximum: 2);
                         horizontal = 3 + 3 + 6 + integrateX + 2 + ScrollBranch(0xF25D, 0xF29A, false) + 6;
                         horizontal += horizontalPair + ScrollBranch(0xF262, 0xF29A, true) + 6 + side;
                         horizontal += 3 + 2 + ScrollBranch(0xF2A1, 0xF2A6, true) + 4 + 2 + 5 + 6;
@@ -144,11 +254,23 @@ namespace Darkwing.Core
                             if (Flags == 0x10) { cycles = dispatch + vertical + probeCost + pair + 6; return true; }
                         }
                         dispatch += 2 + 6 + 3;                           // $D78D LDA #$00, $D78F JSR $F200, $D792 JMP $D79A
-                        horizontal = ExpandedHorizontalSimple(X, nextY, true, XVelFrac, XVelInt, 0, true);
+                        horizontal = ExpandedHorizontalSimple(X, nextY, true, XVelFrac, XVelInt, 0);
                     }
                 }
-                if ((pressed & 0x40) != 0) throw new NotSupportedException("D79E airborne shot");
-                dispatch += 3 + 2 + ScrollBranch(0xD79E, 0xD7B6, true) + 6;
+                bool fire = (pressed & 0x40) != 0;
+                dispatch += 3 + 2 + ScrollBranch(0xD79E, 0xD7B6, !fire) + 6;
+                if (fire)
+                {
+                    dispatch += 6 + ExpandedBulletBudget(out bool allowed);
+                    dispatch += ScrollBranch(0xD7A3, 0xD7B6, !allowed);
+                    if (allowed)
+                    {
+                        byte shotPose = afterRising ? (byte)0x0E : (byte)0x0F;
+                        dispatch += 4 + ScrollBranch(0xD7A8, 0xD7AE, afterRising) + 2;
+                        if (!afterRising) dispatch += ScrollBranch(0xD7AC, 0xD7B0, true);
+                        dispatch += 6 + 20 + 6 + ExpandedNormalShot(audioQueueAccepts, shotPose);
+                    }
+                }
                 cycles = dispatch + vertical + probeCost + pair + horizontal;
                 return true;
             }
@@ -166,13 +288,27 @@ namespace Darkwing.Core
         /// ($D530/$D532/$D535). Anything outside those two branches is refused, not estimated.</summary>
         public bool TryMeasureWorldEntryFall09Cycles(bool? audioQueueAccepts, out int cycles, out string unsupported)
         {
+            if (State==0x09) return TryMeasureEntryFall(audioQueueAccepts,out cycles,out unsupported);
+            cycles=-1;
+            unsupported="D517 state outside 09 slice";
+            return false;
+        }
+
+        private bool TryMeasureEntryFall(bool? audioQueueAccepts, out int cycles, out string unsupported)
+        {
             cycles = -1;
             unsupported = null;
             try
             {
-                if (State != 0x09) throw new NotSupportedException("D517 state outside 09 slice");
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
-                if ((Objects.Slots[0].StateLow & 0x0F) != 0) throw new NotSupportedException("D53F state09 intro-card phase");
+                if ((Objects.Slots[0].StateLow & 0x0F) != 0)
+                {
+                    if (State!=0x12) throw new NotSupportedException("D53F state09 intro-card phase");
+                    const int arenaHud=2+14*(4+5+2+3)-1+2+2+5+5+2+6+23+4*(2+5)+4*4+6;
+                    cycles=StateDispatchCycles()+4+2+3+3+2+3+3+((sbyte)PendingMissionFlag<0 ? 2+6+arenaHud : 3)
+                        +2+3+2+6+20+2+4+4+3+(IntroHoldFlag==0 ? 3 : 2+2+3)+6;
+                    return true;
+                }
                 if ((Flags & 0x20) != 0) throw new NotSupportedException("EB52 pre-hook flag");
 
                 int dispatch = 4 + ScrollBranch(0xCAFF, 0xCB41, true);
@@ -246,23 +382,39 @@ namespace Darkwing.Core
             }
         }
 
-        public bool TryMeasureState04Cycles(byte held, byte pressed, out int cycles, out string unsupported)
+        public bool TryMeasureState040DCycles(byte held, byte pressed, out int cycles, out string unsupported)
         {
             cycles = -1;
             unsupported = null;
             try
             {
-                if (State != 4) throw new NotSupportedException("D1A4 state outside04 slice");
+                if (State is not (4 or 0x0D or 0x0E)) throw new NotSupportedException("D1A4 state outside 04/0D/0E slice");
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
-                if ((pressed & 0x4C) != 0) throw new NotSupportedException("D1F4 shot/down/reach outside04 slice");
-                if ((held & 0x08) != 0) throw new NotSupportedException("D243 held-up jump pose outside04 slice");
-                if (Objects.Slots[0].AnimNumber == 0x0C) throw new NotSupportedException("D1C2 shot-pose countdown");
-                int probe = ExpandedProbeSet(X, Y, 6, out _, out _, 3);
                 int dispatch = 4 + ScrollBranch(0xCAFF, 0xCB41, true);
                 dispatch += 2 + 2 + 5 + 2 + 5 + 3 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
-                dispatch += 3 + 2 + ScrollBranch(0xD1A8, 0xD1B8, true) + 6;
+                dispatch += 3 + 2 + ScrollBranch(0xD1A8, 0xD1B8, State == 4);
+                if (State != 4) dispatch += 2 + ScrollBranch(0xD1AC, 0xD1B8, State == 0x0D);
+                if (State == 0x0E)
+                {
+                    dispatch += 6 + ExpandedVerticalPair(X, Y, out bool touching, out _) + (touching ? 3 : 2);
+                    if (!touching) { cycles = dispatch + 2 + 3 + 6; return true; }
+                }
+                int probe = ExpandedProbeSet(X, Y, 6, out _, out _, 3);
+                dispatch += 6;
                 dispatch += 2 + 3 + 2 + 3 + 6 + probe + 3 + 2 + ScrollBranch(0xD262, 0xD252, true) + 6;
-                dispatch += 4 + 2 + ScrollBranch(0xD1C0, 0xD1D0, true) + 2 + 6 + 4 + 2 + 4 + 4 + 6;
+                var slot = Objects.Slots[0];
+                bool shotPose = slot.AnimNumber == 0x0C;
+                dispatch += 4 + 2 + ScrollBranch(0xD1C0, 0xD1D0, !shotPose);
+                if (shotPose)
+                {
+                    dispatch += 4 + 2 + ScrollBranch(0xD1C7, 0xD1D5, slot.AnimFrame != 2);
+                    if (slot.AnimFrame == 2)
+                    {
+                        dispatch += 4 + 2 + ScrollBranch(0xD1CE, 0xD1D5, slot.AnimTimer != 4);
+                        shotPose = slot.AnimTimer != 4;
+                    }
+                }
+                if (!shotPose) dispatch += 2 + 6 + 20;                   // $D1D0 restore pose $0B
                 int direction = held & 3;
                 dispatch += 3 + 2 + ScrollBranch(0xD1D9, 0xD1F4, direction == 0);
                 if (direction != 0)
@@ -271,15 +423,37 @@ namespace Darkwing.Core
                     dispatch += 3 + 2 + ScrollBranch(0xD1DF, 0xD1EC, left) + 4 + 2 + 4;
                     if (!left) dispatch += 3;
                 }
-                dispatch += 3 + 2 + ScrollBranch(0xD1F8, 0xD20E, true);
-                dispatch += 3 + 2 + ScrollBranch(0xD212, 0xD21E, true);
+                bool fire = (pressed & 0x40) != 0;
+                dispatch += 3 + 2 + ScrollBranch(0xD1F8, 0xD20E, !fire);
+                if (fire)
+                {
+                    dispatch += 6 + ExpandedBulletBudget(out bool allowed);
+                    dispatch += ScrollBranch(0xD1FD, 0xD20E, !allowed);
+                    if (allowed)
+                    {
+                        dispatch += 4 + 2 + ScrollBranch(0xD204, 0xD20B, shotPose);
+                        if (!shotPose) dispatch += 2 + 6 + 20;
+                        dispatch += 6 + ExpandedNormalShot(TimingAudioQueueAccepts?.Invoke(), 0x0C);
+                    }
+                }
+                bool drop = (pressed & 0x04) != 0;
+                dispatch += 3 + 2 + ScrollBranch(0xD212, 0xD21E, !drop);
+                if (drop)
+                {
+                    cycles = dispatch + 2 + 3 + 3 + 6 + 18 + 6;         // $D214 clear state, cut velocity, return
+                    return true;
+                }
                 bool jump = (pressed & 0x80) != 0;
                 dispatch += 3 + 2 + ScrollBranch(0xD222, 0xD252, !jump);
                 if (jump)
                 {
-                    dispatch += 2 + 4 + 2 + 4 + 3 + 2 + ScrollBranch(0xD232, 0xD23F, false);
-                    dispatch += 2 + 4 + 2 + 3 + ScrollBranch(0xD23D, 0xD243, true);
-                    dispatch += 3 + 2 + ScrollBranch(0xD247, 0xD24D, true) + 2 + 6 + 4 + 2 + 4 + 4 + 6;
+                    dispatch += 2 + 4 + 2 + 4 + 3 + 2 + ScrollBranch(0xD232, 0xD23F, State == 0x0D);
+                    if (State == 0x0D) dispatch += 2 + 3;   // $D23F/$D241: state $10, no $0481 clear
+                    else dispatch += 2 + 4 + 2 + 3 + ScrollBranch(0xD23D, 0xD243, true);
+                    bool up = (held & 0x08) != 0;
+                    dispatch += 3 + 2 + ScrollBranch(0xD247, 0xD24D, !up) + 2; // pose $0D or $11
+                    if (up) dispatch += ScrollBranch(0xD24B, 0xD24F, true);
+                    dispatch += 6 + 4 + 2 + 4 + 4 + 6;                        // $D24F JSR $FA78
                 }
                 cycles = dispatch + 6;
                 return true;
@@ -289,6 +463,40 @@ namespace Darkwing.Core
                 unsupported = exception.Message;
                 return false;
             }
+        }
+
+        private int GroundEntryCycles(byte held, bool? audioQueueAccepts, out int nextY, out bool shotExpired, out bool exitsGround)
+        {
+            if (YVelInt>=0 && (YVelInt!=0 || YVelFrac!=0 || (held&0x80)==0))
+                throw new NotSupportedException("CD43 ground jump velocity");
+            int vertical = ExpandedGroundVertical(out nextY, out int floor, out bool landed, 4);
+            int airDispatch = 3 + ScrollBranch(0xCD10, 0xCD3E, true);
+            airDispatch += 4 + ScrollBranch(0xCD41, 0xCD57, YVelInt<0);
+            if (YVelInt>=0) airDispatch+=2+3+3+2+3; // $CD43 clears $55; held A branches at $CD4B
+            airDispatch += 4 + 2 + 3 + 2 + 2 + 2 + 6;
+            airDispatch += 4 + 3 + 3 + 4 + ScrollBranch(0xCD6D, 0xCD82, false);
+            airDispatch += 3 + 2 + ScrollBranch(0xCD73, 0xCD92, floor < 2);
+            if (floor >= 2) airDispatch += 4 + 2 + 3 + 4 + 3;
+            airDispatch += 3 + ScrollBranch(0xCD94, 0xCDD5, true);
+            var groundPose = Objects.Slots[0];
+            airDispatch += AirShotPoseCycles(groundPose.AnimNumber, groundPose.AnimFrame, groundPose.AnimTimer, out shotExpired);
+            airDispatch += 4 + 3 + ScrollBranch(0xCDF8, 0xCE06, true) + ScrollBranch(0xCE06, 0xCE22, !landed);
+            airDispatch += landed ? 3 + ScrollBranch(0xCE0A, 0xCE21, true) + 6
+                : 3 + 4 * (2 + 2) + 2 + 3 + 6; // $CE22…$CE38: leave the ledge in state 1
+            TimingParts[0] = vertical;
+            TimingParts[1] = airDispatch;
+            int cycles = StateDispatchCycles() + 6 + vertical + airDispatch;
+            cycles += 3 + ScrollBranch(0xCB90, 0xCB93, landed);
+            exitsGround = !landed || (floor == 4 && InvulnFrames == 0);
+            if (!landed) return cycles + 6;
+            cycles += 3 + 2 + ScrollBranch(0xCB97, 0xCBB7, floor != 4);
+            if (floor != 4) return cycles;
+            cycles += 3 + ScrollBranch(0xCB9B, 0xCBB7, !exitsGround);
+            if (!exitsGround) return cycles;
+            if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
+            // $CB9D-$CBB6 enters state 6, selects pose 9 and plays the hurt sound before $F9C2.
+            return cycles + 2 + 3 + 2 + 3 + 2 + 6 + 20 + 2 + 6 + ExpandedQueueCycles(audioQueueAccepts.Value)
+                + 2 + 3 + 6 + ActorEventTiming.HurtPlayerCycles(this, 9, 6) + 6;
         }
 
         public bool TryMeasureGround00Cycles(byte held, byte pressed, out int cycles, out string unsupported)
@@ -311,27 +519,12 @@ namespace Darkwing.Core
             {
                 if (State != 0) throw new NotSupportedException("CB8B state outside00 slice");
                 if (Objects == null || !Objects.Slots[0].Active) throw new NotSupportedException("CAFC inactive player");
-                // $CBDF compares $16&0F with #04, so only an exact Down without a horizontal bit
-                // reaches $CC44. Up (#08 at $CBD7), Up+Down and Down with a direction walk other
-                // branches whose price is not derived here; a fresh $14&80 belongs to the jump wrapper.
-                bool down = (held & 0x0F) == 0x04 && (held & 3) == 0;
-                if ((pressed & 0x80) != 0 || ((held & 0x0C) != 0 && !down))
+                bool up = (held & 15) == 8;
+                bool down = (held & 15) == 4;
+                if ((pressed & 0x80) != 0 || ((held & 0x0C) != 0 && !down && !up))
                     throw new NotSupportedException("CBB7 ground jump/up/down");
-                if (Objects.Slots[0].AnimNumber is 0x0E or 0x0F) throw new NotSupportedException("CDD5 ground shot-air pose");
-                int vertical = ExpandedGroundVertical(out int nextY, out int floor);
-                int airDispatch = 3 + ScrollBranch(0xCD10, 0xCD3E, true);
-                airDispatch += 4 + ScrollBranch(0xCD41, 0xCD57, true) + 4 + 2 + 3 + 2 + 2 + 2 + 6;
-                airDispatch += 4 + 3 + 3 + 4 + ScrollBranch(0xCD6D, 0xCD82, false);
-                airDispatch += 3 + 2 + ScrollBranch(0xCD73, 0xCD92, floor < 2);
-                if (floor >= 2) airDispatch += 4 + 2 + 3 + 4 + 3;
-                airDispatch += 3 + ScrollBranch(0xCD94, 0xCDD5, true);
-                airDispatch += 4 + 2 + ScrollBranch(0xCDDA, 0xCDE3, false) + 2 + ScrollBranch(0xCDDE, 0xCDE3, false) + 3;
-                airDispatch += 4 + 3 + ScrollBranch(0xCDF8, 0xCE06, true) + ScrollBranch(0xCE06, 0xCE22, false);
-                airDispatch += 3 + ScrollBranch(0xCE0A, 0xCE21, true) + 6;
-                int dispatch = 4 + ScrollBranch(0xCAFF, 0xCB41, true);
-                dispatch += 2 + 2 + 5 + 2 + 5 + 3 + 2 + 2 + 4 + 3 + 4 + 3 + 5;
-                dispatch += 6 + vertical + airDispatch;
-                dispatch += 3 + ScrollBranch(0xCB90, 0xCB93, true) + 3 + 2 + ScrollBranch(0xCB97, 0xCBB7, true);
+                int dispatch = GroundEntryCycles(held, audioQueueAccepts, out int nextY, out _, out bool hurt);
+                if (hurt) { cycles = dispatch; return true; }
                 dispatch += 3 + 2 + ScrollBranch(0xCBBB, 0xCBCE, true);
                 int direction = held & 3;
                 dispatch += 3 + 2 + ScrollBranch(0xCBD2, 0xCBD7, direction == 0);
@@ -339,7 +532,14 @@ namespace Darkwing.Core
                 int frame = slot.AnimFrame, timer = slot.AnimTimer;
                 if (direction == 0)
                 {
-                    dispatch += 3 + 2 + 2 + ScrollBranch(0xCBDD, 0xCC3A, false) + 2 + ScrollBranch(0xCBE1, 0xCBE6, !down);
+                    dispatch += 3 + 2 + 2 + ScrollBranch(0xCBDD, 0xCC3A, up);
+                    if (up)
+                    {
+                        // $CC3A sets the cape pose and enters state 3 before testing the fire button.
+                        cycles = dispatch + 2 + 6 + 20 + 2 + 3 + 6;
+                        return true;
+                    }
+                    dispatch += 2 + ScrollBranch(0xCBE1, 0xCBE6, !down);
                     if (down)
                     {
                         // $CBE3 JMP $CC44 → $CC52 RTS: LDA #$06 / JSR $FA78, $50=2, $0490=0. Reached
@@ -415,7 +615,7 @@ namespace Darkwing.Core
                 if (right)
                 {
                     dispatch += 3 + 2 + ScrollBranch(0xCCC8, 0xCCD5, CheckpointId != 0x0E);
-                    if (CheckpointId == 0x0E) throw new NotSupportedException("CCCA checkpoint0E facing veto");
+                    if (CheckpointId == 0x0E && ArenaFacingVeto(ref dispatch)) { cycles=dispatch+6; return true; }
                 }
                 dispatch += 2 + 2 + 6;
                 dispatch += ExpandedHorizontalSimple(X, nextY, right, velocityFraction, velocityInteger, right ? 0 : 3);
@@ -455,7 +655,8 @@ namespace Darkwing.Core
 
         private int ExpandedBulletBudget(out bool allowed)
         {
-            if (WeaponActive != 0) throw new NotSupportedException("CF3A non-normal weapon budget");
+            bool bolt = WeaponActive == 2;
+            if (WeaponActive != 0 && !bolt) throw new NotSupportedException("CF3A weapon budget");
             int cycles = 2 + 3 + 3 + 4 + 3 + 2;
             int count = 0;
             for (int index = 4; index >= 2; index--)
@@ -465,25 +666,57 @@ namespace Darkwing.Core
                 if (slot.Active)
                 {
                     cycles += 3 + 2 + ScrollBranch(0xCF64, 0xCF7A, false) + 2 + ScrollBranch(0xCF68, 0xCF9B, false);
-                    cycles += 2 + ScrollBranch(0xCF6C, 0xCFB5, false) + 3 + 4;
-                    bool different = slot.AnimNumber != WeaponCountedAnims[0][0];
-                    cycles += ScrollBranch(0xCF73, 0xCF4C, different);
-                    if (!different) { count++; cycles += 5 + 3; }
+                    cycles += 2 + ScrollBranch(0xCF6C, 0xCFB5, bolt);
+                    bool counted;
+                    if (bolt)
+                    {
+                        counted = slot.AnimNumber == 0x14;
+                        cycles += 2 + 4 + ScrollBranch(0xCFBA, 0xCFCA, counted);
+                        if (!counted)
+                        {
+                            counted = slot.AnimNumber == 0x17;
+                            cycles += 2 + 4 + ScrollBranch(0xCFC1, 0xCFCA, counted);
+                            if (!counted)
+                            {
+                                counted = slot.AnimNumber == 0x29;
+                                cycles += 2 + 4 + ScrollBranch(0xCFC8, 0xCF4C, !counted);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        counted = slot.AnimNumber == WeaponCountedAnims[0][0];
+                        cycles += 3 + 4 + ScrollBranch(0xCF73, 0xCF4C, !counted);
+                    }
+                    if (counted) { count++; cycles += 5 + 3; }
                 }
                 cycles += 2 + 2 + ScrollBranch(0xCF4F, 0xCF47, index != 2);
             }
-            allowed = count < WeaponMaxActive[0];
+            allowed = count < WeaponMaxActive[WeaponActive];
             return cycles + 3 + 3 + 4 + ScrollBranch(0xCF58, 0xCF5D, !allowed) + 2 + 6;
         }
 
-        /// <summary>$CE39 normal shot; <paramref name="pose"/> is $0420 at $CEA1 (crouch 7: Y+8,
+        /// <summary>$CE39 normal or Thunder shot; <paramref name="pose"/> is $0420 at $CEA1 (crouch 7: Y+8,
         /// air shots $0E/$0F: same Y, otherwise Y−3).</summary>
         private int ExpandedNormalShot(bool? audioQueueAccepts, byte pose)
         {
-            if (WeaponActive != 0) throw new NotSupportedException("CE3D non-normal projectile");
-            int cycles = 3 + ScrollBranch(0xCE3B, 0xCE40, true) + 4 + 2 + ScrollBranch(0xCE45, 0xCE38, false) + 2;
+            bool bolt = WeaponActive == 2;
+            if (WeaponActive != 0 && !bolt) throw new NotSupportedException("CE3D projectile kind");
+            int cycles = 3 + ScrollBranch(0xCE3B, 0xCE40, !bolt);
+            if (bolt)
+            {
+                cycles += 6 + 2 + 2 + 2 + ScrollBranch(0xCEF8, 0xCF10, true)
+                    + 4 + 2 + ScrollBranch(0xCF15, 0xCF20, ActiveGasEnergyHi != 0x70);
+                if (ActiveGasEnergyHi == 0x70)
+                    cycles += 4 + 2 + ScrollBranch(0xCF1C, 0xCF20, ActiveGasEnergyLo >= 0x73) + (ActiveGasEnergyLo < 0x73 ? 2 : 0);
+                cycles += 6;
+            }
+            bool empty = bolt && GasMeterEmpty(WeaponActive);
+            cycles += 4 + 2 + ScrollBranch(0xCE45, 0xCE38, empty);
+            if (empty) return cycles + 6;
+            cycles += 2;
             int free = -1;
-            for (int index = WeaponSlotPref[0]; index >= 2; index--)
+            for (int index = WeaponSlotPref[WeaponActive]; index >= 2; index--)
             {
                 bool inactive = !Objects.Slots[index].Active;
                 cycles += 4 + ScrollBranch(0xCE4B, 0xCE55, inactive);
@@ -492,8 +725,9 @@ namespace Darkwing.Core
             }
             if (free < 0) return cycles + 2 + 6;
             if (!audioQueueAccepts.HasValue) throw new NotSupportedException("F850 native audio queue owner unavailable");
-            cycles += 2 + 5 + 4 + 5 + 3 + 2 + ScrollBranch(0xCE64, 0xCE87, false) + 2 + ScrollBranch(0xCE68, 0xCE87, false);
-            cycles += 3 + 2 + 2 + 4 + 2 + 4 + 3 + 4 + 4 + 5 + 4 + 5 + 3;
+            cycles += 2 + 5 + 4 + 5 + 3 + 2 + ScrollBranch(0xCE64, 0xCE87, bolt);
+            if (!bolt) cycles += 2 + ScrollBranch(0xCE68, 0xCE87, false);
+            cycles += 3 + 2 + 2 + 4 + 2 + 4 + 3 + 4 + 4 + 5 + 4 + 5 + (bolt ? 0 : 3);
             cycles += 4 + 2;
             if (pose == 7)
             {
@@ -516,9 +750,18 @@ namespace Darkwing.Core
             return cycles;
         }
 
-        private int ExpandedGroundVertical(out int nextY, out int maximum, int probeMaximum = 3)
+        private int ExpandedGroundVertical(out int nextY, out int maximum, out bool landed, int probeMaximum = 3)
         {
-            if (YVelInt >= 0 || _hookLatch != 0) throw new NotSupportedException("F2D7 ground rise/hook path");
+            landed = true;
+            if (YVelInt >= 0)
+            {
+                nextY=Y;
+                int risingVelocity=(YVelInt<<8)|YVelFrac, state=State;
+                int rise=Air01Vertical(X,ref nextY,YFrac,ref risingVelocity,ref state,-1,null,out maximum,out landed,out bool sound);
+                if (sound || state!=State || maximum!=0) throw new NotSupportedException("F3C4 ground ceiling contact");
+                return rise;
+            }
+            if (_hookLatch != 0) throw new NotSupportedException("F2D7 ground hook path");
             int fraction = YFrac - YVelFrac;
             int lowY = (byte)((byte)Y - (byte)YVelInt - (fraction < 0 ? 1 : 0));
             int rowY = Y >> 8;
@@ -541,11 +784,13 @@ namespace Darkwing.Core
             }
             int probe = ExpandedProbeSet(X, nextY, 6, out maximum, out int lastY, probeMaximum);
             int nibble = lastY & 15;
-            if (maximum == 0 || maximum == 2 || (maximum == 1 && nibble >= 8)) throw new NotSupportedException("F360 ground unlatch/hook dance");
+            if (maximum == 2 || (maximum == 1 && nibble >= 8)) throw new NotSupportedException("F360 ground unlatch/hook dance");
             int cycles = 3 + 3 + 4 + 3 + 4 + 3 + 4 + ScrollBranch(0xF2E8, 0xF2ED, true) + 6 + integrate;
             cycles += 2 + ScrollBranch(0xF2F2, 0xF31F, false) + 6 + pair + ScrollBranch(0xF2F7, 0xF31F, true);
             cycles += 6 + gravity + 3 + ScrollBranch(0xF324, 0xF366, false) + 6 + probe;
-            cycles += 2 + 3 + 2 + ScrollBranch(0xF32E, 0xF34B, false) + ScrollBranch(0xF330, 0xF33A, maximum != 1);
+            cycles += 2 + 3 + 2 + ScrollBranch(0xF32E, 0xF34B, maximum == 0);
+            if (maximum == 0) { landed = false; return cycles + 6; }
+            cycles += ScrollBranch(0xF330, 0xF33A, maximum != 1);
             if (maximum == 1) cycles += 3 + 2 + 2 + ScrollBranch(0xF338, 0xF360, false);
             cycles += 2 + ScrollBranch(0xF33C, 0xF344, false) + 3 + 2 + ScrollBranch(0xF342, 0xF360, false);
             bool borrow = lowY < nibble;
@@ -554,6 +799,14 @@ namespace Darkwing.Core
             nextY = rowY << 8 | (byte)(lowY - nibble - (borrow ? 0x10 : 0));
             snap += 6;
             return cycles + 6 + snap + 6 + 2 + 5 + 2 + 5 + 6 + 2 + 6;
+        }
+
+        private bool ArenaFacingVeto(ref int cycles)
+        {
+            cycles+=4+2+ScrollBranch(0xCCCF,0xCD0D,Flags==0x50);
+            if (Flags==0x50) return true;
+            cycles+=2+ScrollBranch(0xCCD3,0xCD0D,Flags==0x10);
+            return Flags==0x10;
         }
 
         /// <summary>Price only the reached horizontal call and its CCEA tail. This measurement is
@@ -578,7 +831,8 @@ namespace Darkwing.Core
                 {
                     // Only snapped Y is consumed here. A class-4 floor belongs to the vertical path;
                     // it must not reject the independent horizontal price before its own side probe.
-                    ExpandedGroundVertical(out coordinateY, out _, 4);
+                    ExpandedGroundVertical(out coordinateY, out _, out bool landed, 4);
+                    if (!landed) throw new NotSupportedException("CB92 returned before the horizontal call");
                     var slot = Objects.Slots[0];
                     if ((pressed & 0x40) != 0)
                     {
@@ -606,7 +860,12 @@ namespace Darkwing.Core
         }
 
         private int ExpandedHorizontalSimple(int coordinateX, int coordinateY, bool right, byte velocityFraction,
-            byte velocityInteger, int first, bool refuseSolidSide = false)
+            byte velocityInteger, int first, ObjectSystem.Slot afterimage = null)
+            => ExpandedHorizontalSimple(coordinateX, coordinateY, right, velocityFraction, velocityInteger, first,
+                out _, afterimage);
+
+        private int ExpandedHorizontalSimple(int coordinateX, int coordinateY, bool right, byte velocityFraction,
+            byte velocityInteger, int first, out int finalX, ObjectSystem.Slot afterimage = null)
         {
             int fraction = right ? XFrac + velocityFraction : XFrac - velocityFraction;
             int lowX = right ? (byte)coordinateX + velocityInteger + (fraction > 255 ? 1 : 0) : (byte)coordinateX - velocityInteger - (fraction < 0 ? 1 : 0);
@@ -615,28 +874,79 @@ namespace Darkwing.Core
             integrate += right ? ScrollBranch(0xF510, 0xF51A, lowX <= 255) : ScrollBranch(0xF52E, 0xF538, lowX >= 0);
             if (right ? lowX > 255 : lowX < 0) integrate += 4 + 2 + 5;
             integrate += 6;
-            int pair = TimingRejectedHorizontalPair(nextX, coordinateY);
-            bool reachedCcea = State is 0 or 1;
-            int probe = ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, reachedCcea ? 7 : 3, reachedCcea);
-            // $F248/$F2A3 snap on a solid side probe is priced only where that snap was itself verified
-            // ($CC53 walk and the reached $CCEA tail); the $0B caller has not verified it.
-            if (refuseSolidSide && maximum >= 3) throw new NotSupportedException(right ? "F248 solid side snap" : "F2A3 solid side snap");
+            int pair = TimingHorizontalPair(nextX, coordinateY, out int penetration, afterimage);
             int cycles = 3 + 3 + 6 + integrate + 2 + ScrollBranch(right ? 0xF209 : 0xF25D, right ? 0xF23F : 0xF29A, false) + 6 + pair;
-            cycles += ScrollBranch(right ? 0xF20E : 0xF262, right ? 0xF23F : 0xF29A, true) + 6 + probe;
-            if (reachedCcea)
+            cycles += ScrollBranch(right ? 0xF20E : 0xF262, right ? 0xF23F : 0xF29A, penetration < 0);
+            if (penetration >= 0)
+            {
+                bool withinCap = penetration <= 4;
+                cycles += 2 + 3 + ScrollBranch(right ? 0xF214 : 0xF268, right ? 0xF218 : 0xF26C, withinCap);
+                if (!withinCap) cycles += 3; // STA $10
+                int push = System.Math.Min(penetration, 4);
+                bool reverse;
+                if (right)
+                {
+                    // SBC at $F21B keeps the carry from CMP, including its extra borrow above the cap.
+                    nextX = (ushort)(nextX - push - (withinCap ? 0 : 1));
+                    reverse = nextX < PrevPlayerX;
+                    cycles += 4 + 3 + 5 + 4 + 2 + 5 + 4 + 2 + 4 + 4 + 4 + ScrollBranch(0xF233, 0xF23F, !reverse);
+                }
+                else
+                {
+                    nextX = (ushort)(nextX + push);
+                    reverse = nextX > PrevPlayerX;
+                    cycles += 4 + 2 + 3 + 5 + 4 + 2 + 5 + 4 + 2 + 4 + 3 + 4 + 4 + 3 + ScrollBranch(0xF28C, 0xF29A, nextX == PrevPlayerX);
+                    if (nextX != PrevPlayerX) cycles += ScrollBranch(0xF28E, 0xF29A, !reverse);
+                }
+                if (reverse)
+                {
+                    right = !right;
+                    first = right ? 0 : 3;
+                    // Switch probe side, call its wrapper, then return to the outer facing update.
+                    cycles += 2 + 3 + 6 + 4 + 2 + 5 + 6 + 3;
+                }
+            }
+            bool reachedCcea = State is 0 or 1;
+            bool reachedSideProbe = reachedCcea || State == 6; // $D32B/$D33B also reach $EBC8 at a door
+            int probe = ExpandedProbeSet(nextX, coordinateY, first, out int maximum, out _, reachedSideProbe ? 7 : 3, reachedSideProbe);
+            cycles += 6 + probe;
+            if (reachedSideProbe)
             {
                 // EBAA..EBBC is already in ExpandedProbeSet. Class 6 leaves through EBE3 (+2),
                 // class 7 through EBDB (+17); both return side_max zero and do not call a push.
                 if (maximum == 6) { cycles += 2; maximum = 0; }
                 else if (maximum == 7) { cycles += 17; maximum = 0; }
                 // CCF4 changes state/animation/audio and continues beyond this price-only slice.
-                if (maximum == 4 && InvulnFrames == 0) throw new NotSupportedException("CCF4 hurt outside reached price slice");
+                if (reachedCcea && maximum == 4 && InvulnFrames == 0) throw new NotSupportedException("CCF4 hurt outside reached price slice");
             }
             cycles += 3 + 2 + ScrollBranch(right ? 0xF246 : 0xF2A1, right ? 0xF24B : 0xF2A6, maximum < 3);
-            if (maximum >= 3 && (!reachedCcea || maximum <= 4)) cycles += 6 + (right ? 3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 5 + 6 : 3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 5 + 6);
+            // $F246/$F2A1 only skip the push below class 3. In particular, a reached class-5
+            // side probe still executes $F248 JSR $ED85; class 6/7 were normalized to zero above.
+            finalX = nextX;
+            if (maximum >= 3)
+            {
+                int nibble = (nextX + TimingPointX[first + 2]) & 15;
+                finalX = (ushort)(right ? nextX - nibble : nextX + 16 - nibble);
+                cycles += 6 + (right ? 3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 5 + 6 : 3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 5 + 6);
+            }
             // The callers already charge CCEA..CD0D = 15. A non-hurt class-4 timer adds CCEF/CCEA = 5.
             if (reachedCcea && maximum == 4 && InvulnFrames != 0) cycles += 5;
             return cycles + 4 + 2 + 5 + 6;
+        }
+
+        /// <summary>$A1C1/$A234: half-pixel carry followed by the player's three-point side probe.</summary>
+        internal int RollerCarryCycles(bool right)
+        {
+            int x = (ushort)(X + ((XFrac + (right ? 0x80 : -0x80)) >> 8));
+            int cycles = 4 + 2 + 2 + 4 + 4 + 2 + 4 + ((x >> 8) == (X >> 8) ? 3 : 2 + 4 + 2 + 4);
+            cycles += 3 + 2 + 3 + 2 + 3 + 2 + 6
+                + ExpandedProbeSet(x, Y, right ? 0 : 3, out int maximum, out _, 7, true);
+            if (maximum == 6) { cycles += 2; maximum = 0; }
+            else if (maximum == 7) { cycles += 17; maximum = 0; }
+            cycles += 3 + 2 + (maximum < 3 ? 3 : 2 + 6 + (right
+                ? 3 + 2 + 3 + 4 + 2 + 3 + 5 + 4 + 2 + 5 + 6
+                : 3 + 2 + 2 + 2 + 4 + 5 + 4 + 2 + 5 + 6));
+            return cycles + 3 + 6;
         }
 
         private int ExpandedProbeSet(int coordinateX, int coordinateY, int first, out int maximum, out int lastY, int allowedMaximum = 1,
@@ -644,15 +954,12 @@ namespace Darkwing.Core
         {
             maximum = 0;
             lastY = 0;
-            // Air01Timing still has its historical duplicate pre-probe. Its result is discarded;
-            // the real horizontal helper below owns the only map reads and the classification.
-            if (State is 0 or 1 && first is 0 or 3 && !reachedHorizontal) return 0;
             int cycles = 3 + 2 + ScrollBranch(0xEB56, 0xEB60, false) + 4 + 2 + 5 + 2 + 3;
             for (int point = 0; point < 3; point++)
             {
                 int pointCycles = ExpandedPoint(coordinateX, coordinateY, first + point, out int pointRow, out int rawClass, out lastY);
-                if (rawClass > allowedMaximum || (reachedHorizontal && rawClass == 5))
-                    throw new NotSupportedException("EB52 class outside verified slice");
+                if (rawClass > allowedMaximum)
+                    throw new NotSupportedException($"EB52 class {rawClass} at point {first + point} exceeds {allowedMaximum}; horizontal={reachedHorizontal}");
                 bool lower = rawClass < maximum;
                 cycles += 3 + 6 + pointCycles + 3 + 5 + 3 + ScrollBranch(0xEB70, 0xEB9A, lower);
                 if (!lower)
@@ -670,18 +977,19 @@ namespace Darkwing.Core
                 }
                 cycles += 2 + ScrollBranch(0xEB9C, 0xEBA4, true) + 5 + 5 + ScrollBranch(0xEBA8, 0xEB64, point != 2);
             }
-            return cycles + 2 + ScrollBranch(0xEBAC, 0xEBBD, false) + 3 + 2 + ScrollBranch(0xEBB2, 0xEBC8, false)
+            int exit = 2 + ScrollBranch(0xEBAC, 0xEBBD, false) + 3 + 2;
+            if (maximum == 5)
+            {
+                if (!(_tiles is LevelTileMap map)) throw new NotSupportedException("EBC8 level-object pointer unavailable");
+                int cell = ((coordinateX >> 8) - (ScrollX >> 8) + CellIndex) & 255;
+                int indirectRead = 5 + (((map.World.FlagsAddress & 255) + cell) > 255 ? 1 : 0);
+                // X=0 at $EBC8: $0500,X − $FD + $22, then ($34),Y & $1F → $5B/$6D.
+                exit += ScrollBranch(0xEBB2, 0xEBC8, true)
+                    + 4 + 2 + 3 + 2 + 3 + 2 + indirectRead + 2 + 3 + 3 + 6;
+                return cycles + exit;
+            }
+            return cycles + exit + ScrollBranch(0xEBB2, 0xEBC8, false)
                 + 2 + ScrollBranch(0xEBB6, 0xEBE3, false) + 2 + ScrollBranch(0xEBBA, 0xEBDB, false) + 6;
-        }
-
-        /// <summary>$F64A for the player at (x, y): the slot-1 pair test, then the $F784 scan of
-        /// slots 2..15. A solid actor ($0400/$0570 bit 7) runs the $F7A8 geometry; a hit leaves
-        /// through $F7DE with SEC, which the callers do not price yet.</summary>
-        private int ExpandedRejectedVerticalPair(int x, int y)
-        {
-            int cycles = ExpandedVerticalPair(x, y, out bool hit, out _);
-            if (hit) throw new NotSupportedException("F79E stand-on-actor contact");
-            return cycles;
         }
 
         /// <summary>$F64A for the player; on a $F7A8 hit it leaves through $F7DE with SEC and
@@ -689,11 +997,15 @@ namespace Darkwing.Core
         private int ExpandedVerticalPair(int x, int y, out bool hit, out int push) => ExpandedVerticalPair(x, y, out hit, out push, out _);
 
         /// <summary>As above; <paramref name="scratch"/> is $02/$03 after a scan hit (class | |dY|·256).</summary>
-        private int ExpandedVerticalPair(int x, int y, out bool hit, out int push, out int scratch)
+        private int ExpandedVerticalPair(int x, int y, out bool hit, out int push, out int scratch, ObjectSystem.Slot afterimage = null)
+            => ExpandedVerticalPair(x, y, out hit, out push, out scratch, out _, afterimage);
+
+        private int ExpandedVerticalPair(int x, int y, out bool hit, out int push, out int scratch, out byte hitAnimation, ObjectSystem.Slot afterimage)
         {
             hit = false;
             push = 0;
             scratch = -1;
+            hitAnimation = 0;
             var partner = Objects.Slots[1];
             bool rejected = !partner.Active;
             int cycles = 2 + 2 + 2 + 4 + ScrollBranch(0xF651, 0xF695, rejected);
@@ -704,7 +1016,7 @@ namespace Darkwing.Core
             cycles += 2 + 3 + 2;
             for (int slot = 2; slot < 16; slot++)
             {
-                var state = Objects.Slots[slot];
+                var state = slot == 5 && afterimage != null ? afterimage : Objects.Slots[slot];
                 bool skip = !state.Active;
                 cycles += 4 + ScrollBranch(0xF789, 0xF7A1, skip);
                 if (!skip) { skip = (state.Flags & 0x80) == 0; cycles += 4 + ScrollBranch(0xF78E, 0xF7A1, skip); }
@@ -714,6 +1026,7 @@ namespace Darkwing.Core
                     cycles += 3 + 6 + TimingStandGeometry(x, y, state, out hit, out push) + 3;
                     if (hit)
                     {
+                        hitAnimation = state.AnimNumber;
                         int touchClass = state.BehaviorParam & 31;
                         scratch = touchClass | (EnemyBehaviors.TouchYHalf[touchClass] - push) << 8;
                         return cycles + 2 + 3 + 2 + 6;                   // BCC not taken, JMP $F7DE: SEC / RTS
@@ -793,7 +1106,13 @@ namespace Darkwing.Core
             if (low >= 0) cycles += 3;
             else { cycles += 2 + 2 + 5 + 4 + 2 + 5; low = (low - 0x10) & 255; page--; }
             y = ((page & 255) << 8) | (low & 255);
-            cycles += 6 + 4 + 2 + 3 + 4 + 3;                               // JSR $F49C, Y − ($02,$03)
+            return cycles + PlayerActorPushProbeCycles(x, ref y, previousY, out probeClass)
+                + 3 + 6 + 20 + 2 + 6;                                    // JMP $F347: $F5FC, SEC, RTS
+        }
+
+        private int PlayerActorPushProbeCycles(int x, ref int y, int previousY, out int probeClass)
+        {
+            int cycles = 6 + 4 + 2 + 3 + 4 + 3;                           // JSR $F49C, Y − ($02,$03)
             bool up = y < previousY;
             cycles += ScrollBranch(0xF4A7, 0xF4BE, !up) + 2 + 3 + 6;
             int probe = ExpandedProbeSet(x, y, up ? 9 : 6, out probeClass, out int lastY, 5);
@@ -811,7 +1130,7 @@ namespace Darkwing.Core
                 if (probeClass < 2) cycles += 3 + 2 + 6;
                 else cycles += 2 + (probeClass != 2 ? 3 : 2) + 6 + PlayerSnapUp(ref y, lastY & 15) + 6 + 20 + 2 + 6;
             }
-            return cycles + 3 + 6 + 20 + 2 + 6;                           // JMP $F347: $F5FC, SEC, RTS
+            return cycles;
         }
 
         private static int PlayerSnapUp(ref int y, int nibble)
@@ -833,9 +1152,9 @@ namespace Darkwing.Core
         }
 
         /// <summary>$F74E side test: |dx| at most the class width and |dy| below the class height.</summary>
-        private int TimingSideGeometry(int x, int y, ObjectSystem.Slot actor, out bool hit)
+        private int TimingSideGeometry(int x, int y, ObjectSystem.Slot actor, out int penetration)
         {
-            hit = false;
+            penetration = -1;
             int cls = actor.BehaviorParam & 31;
             int cycles = 4 + 2 + 3 + 6 + TimingDistanceX(x, actor, out int low, out int high) + 3;
             if (high != 0) return cycles + 3 + 2 + 6;
@@ -850,7 +1169,7 @@ namespace Darkwing.Core
             }
             cycles += 3 + 3 + 6 + TimingDistanceY(y, actor, out byte dy) + 3 + 3 + 4 + (0xE9 + cls > 255 ? 1 : 0);
             if (dy >= EnemyBehaviors.TouchYHalf[cls]) return cycles + 3 + 2 + 6;
-            hit = true;
+            penetration = width - low;
             return cycles + 2 + 3 + 4 + 2 + 3 + 3 + 6;
         }
 
@@ -909,7 +1228,7 @@ namespace Darkwing.Core
                 pointRow = ScrollYRow;
                 pointY = (ScrollYRow << 8) | ScrollY;
             }
-            rawClass = _tiles.TypeAt(pointX, pointY);
+            rawClass = ReadPlayerCollision(pointX, pointY);
             cycles += 71;
             bool highNibble = (lowY & 0x10) != 0;
             cycles += ScrollBranch(0xEC9B, 0xECA0, highNibble);

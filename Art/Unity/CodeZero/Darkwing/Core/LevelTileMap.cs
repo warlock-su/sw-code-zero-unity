@@ -1,30 +1,65 @@
 namespace Darkwing.Core
 {
+    // Working bytes shared by the player, camera and actor collision services.
+    internal struct CollisionProbeAddress
+    {
+        internal byte Quadrant; // $04, also the low byte of the camera's movement delta
+        internal byte Cell;     // $05
+        internal ushort Y;      // $07/$08
+
+        internal int SelectPoint(int x, int y)
+        {
+            // $EC03 branches past the column, quadrant and Y stores if X is negative.
+            if ((x & 0x8000) == 0)
+            {
+                Quadrant = (byte)((x >> 4) & 1);
+                Cell = (byte)((x >> 5) & 7);
+                Y = (ushort)y;
+            }
+            return Y;
+        }
+
+        internal byte WindowIndex(int x)
+        {
+            // $EC6D-$EC90 ORs into both existing bytes and leaves them for the next point.
+            Cell |= (byte)(((x >> 2) & 0x40) | ((Y >> 2) & 0x38));
+            Quadrant |= (byte)((Y >> 3) & 2);
+            return (byte)((Cell << 1) | (Quadrant & 1));
+        }
+    }
+
     /// <summary>
     /// World-backed collision map + column-streaming nametable (G13).
-    /// All rooms of the player's grid row are pre-decoded at LoadWorldRow; the
-    /// nametable is a sliding window: as ScrollX advances, columns entering the
+    /// Rooms are decoded by their grid cells. The nametable is a sliding window:
+    /// as ScrollX advances, columns entering the
     /// view are streamed from the decoded rooms into the 32-column ring
     /// (the original streams packed rows via $E63C queues; the visible result
-    /// is the same sliding window). Collision types cover the whole row
-    /// (the original's $0600 window is a cache of the same data).
+    /// is the same sliding window). The decoded room and the physical $0600
+    /// collision window may contain different tiles at the viewport edge.
     /// </summary>
     public sealed partial class LevelTileMap : ITileMap
     {
         public System.Action<LevelTileMap, byte, int> NativeBandQueued;
         public System.Action<LevelTileMap, int, int, int> NativeRowQueued;
+        internal PlayerCore StreamingPlayer;
+        private bool FinalArenaTiles => _world.Id == 6 && StreamingPlayer?.CheckpointId == 0x0E;
         private readonly RoomDecoder _decoder;
+        internal byte[] ArenaData => _decoder.Bank1Data;
+        internal System.Action<byte[], int> QueueArenaRedraw;
+
+        internal void OpenSteelbeakArena()
+        {
+            // $B2D9 reads the command-list pointer at $B2FE, then clears the barrier in $061C.
+            int address = ArenaData[0x32FE] | (ArenaData[0x32FF] << 8);
+            QueueArenaRedraw?.Invoke(ArenaData, address - 0x8000);
+            _collisionWindow[0x1C] = 0;
+        }
         private readonly Ppu _ppu;
         private readonly RoomDecoder.World _world;
 
-        // Per-cell decoded data for the current grid row.
-        private byte[][] _roomTiles;   // [cell] -> 32x32 tile ids
-        private byte[][] _roomTypes;   // [cell] -> 16x16 collision types
-        private byte[][] _roomAttrs;   // [cell] -> metatile id -> attr byte
-        private byte[][] _roomMeta;    // [cell] -> 16x16 metatile ids
         private int _row;
-        private readonly System.Collections.Generic.Dictionary<int, byte[]> _collisionRooms = new();
-        private readonly System.Collections.Generic.Dictionary<int, (byte[] tiles, byte[] meta, byte[] attrs)> _visualRooms = new();
+        private int _gridOffset;
+        private readonly System.Collections.Generic.Dictionary<byte, (byte[] tiles, byte[] meta, byte[] attrs, byte[] types)> _rooms = new();
         /// <summary>
         /// $0140..$014F — the 4×4 tile block of the macro the last band pass read, plus
         /// $11/$12 — its four quadrant palettes (TL, TR, BL, BR). $EA36 opens with
@@ -38,6 +73,10 @@ namespace Darkwing.Core
         /// </summary>
         private readonly byte[] _bandTable = new byte[16];
         private readonly byte[] _bandPalettes = new byte[4];
+        private readonly byte[] _collisionWindow = new byte[256]; // $0600..$06FF
+        private bool _restoredCollisionWindow;
+        internal CollisionProbeAddress ProbeAddress;
+        private readonly byte[] _bandCollision = new byte[2];     // $11/$12 after $EA36
         public byte CameraY;
 
         public LevelTileMap(RoomDecoder decoder, Ppu ppu, RoomDecoder.World world, LevelTileMap previous = null)
@@ -49,37 +88,25 @@ namespace Darkwing.Core
             {
                 System.Array.Copy(previous._bandTable, _bandTable, _bandTable.Length);
                 System.Array.Copy(previous._bandPalettes, _bandPalettes, _bandPalettes.Length);
+                previous._collisionWindow.CopyTo(_collisionWindow, 0);
+                _restoredCollisionWindow = previous._restoredCollisionWindow;
+                ProbeAddress = previous.ProbeAddress;
+                previous._bandCollision.CopyTo(_bandCollision, 0);
             }
-            _roomTiles = new byte[world.RowWidth][];
-            _roomTypes = new byte[world.RowWidth][];
-            _roomAttrs = new byte[world.RowWidth][];
-            _roomMeta = new byte[world.RowWidth][];
-            LoadRow(world.StartRow);
+            SetRoomOrigin(world.StartRow, 0, world.StartCell);
         }
 
         /// <summary>
-        /// Pre-decode all cells of one grid row. The original redraws the whole row
-        /// through $E7C6 when $FA wraps and $FB/$22 advance ($DC6E/$DCC4).
+        /// $E394 loads the grid cell independently of the camera row and column.
+        /// For example, section $19 places cell 8 at column 0 of camera row 4.
         /// </summary>
-        public void LoadRow(int row)
+        public void SetRoomOrigin(int row, int column, byte gridCell)
         {
+            _gridOffset = gridCell - row * GridWidth - column;
             _row = row;
-            for (int col = 0; col < _world.RowWidth; col++)
-            {
-                byte cell = _world.CellAt(_row, col);
-                var tiles = new byte[1024];
-                var types = new byte[256];
-                var macros = new byte[64];
-                _decoder.Decode(_world, cell, macros, tiles, types);
-                _roomTiles[col] = tiles;
-                _roomTypes[col] = types;
-                _roomMeta[col] = (byte[])_decoder.MetaGrid.Clone();
-                var attrs = new byte[256];
-                var tb = _decoder.TypeBytes;
-                for (int m = 0; m < 256; m++) attrs[m] = (byte)(tb[m] & 3);
-                _roomAttrs[col] = attrs;
-            }
         }
+
+        public void LoadRow(int row) => _row = row;
 
         /// <summary>Current grid row ($FB).</summary>
         public int Row => _row;
@@ -90,11 +117,11 @@ namespace Darkwing.Core
         public void ApplyTilesetBank(byte setBank)
         {
             _world.SetBank = setBank;
-            _collisionRooms.Clear();
-            _visualRooms.Clear();
+            _world.RoomBank = setBank >= 6 ? (byte)1 : (byte)0; // $EAD7 selects the source room bank from $36
+            _rooms.Clear();
         }
 
-        /// <summary>Grid row stride = $2E: linear cell index $22 = row*GridWidth + column.</summary>
+        /// <summary>$2E is the stride between adjoining grid rows.</summary>
         public int GridWidth => _world.RowWidth;
 
         /// <summary>The world descriptor this map was built from ($DD57 tables).</summary>
@@ -171,10 +198,9 @@ namespace Darkwing.Core
             int bandRow = cursor & 7;
             int attrCol = (cursor >> 4) & 7;
             int halfCol = (cursor >> 3) & 1;
-            int cell = gridIndex % _world.RowWidth;
-            int sourceRow = gridIndex / _world.RowWidth;
             byte roomId = (uint)gridIndex < (uint)_world.Grid.Length ? _world.Grid[gridIndex] : (byte)0;
-            if (roomId != 0 && TryGetRoom(cell * 32 + 4 * attrCol, sourceRow,
+            if (roomId != 0 && FinalArenaTiles && _world.SetBank != 4) SelectFinalArenaTiles();
+            if (roomId != 0 && TryGetRoom(gridIndex,
                                           out byte[] tiles, out byte[] meta, out byte[] attrs))
                 RefreshBandTable(bandRow, attrCol, tiles, meta, attrs);
             var nt = _ppu.NametableRam;
@@ -194,48 +220,153 @@ namespace Darkwing.Core
             int value = halfCol == 0 ? _bandPalettes[0] | (_bandPalettes[2] << 4)
                                      : (_bandPalettes[1] << 2) | (_bandPalettes[3] << 6);
             if (writeVram) nt[attrIndex] = (byte)((nt[attrIndex] & ~mask) | value);
+            if (writeVram) StoreBandCollision(cursor);
             NativeBandQueued?.Invoke(this, cursor, gridIndex);
+        }
+
+        internal void StoreBandCollision(byte cursor)
+        {
+            int column = (cursor >> 3) & 15;
+            int index = (cursor & 0x80) | ((cursor & 7) << 4) | column;
+            _collisionWindow[index] = _bandCollision[column & 1];
+        }
+
+        // Empty rooms skip $EA36. Their bands use the values the sprite walk left in $11/$12.
+        internal void StoreBandScratch(int halfColumn, byte value) => _bandCollision[halfColumn] = value;
+
+        internal byte StreamedTypeAt(int worldX, int worldY)
+        {
+            int index = ((worldX >> 1) & 0x80) | ((worldY >> 1) & 0x70) | ((worldX >> 4) & 15);
+            int shift = (worldY & 0x10) >> 2;
+            return (byte)((_collisionWindow[index] >> shift) & 15);
+        }
+
+        internal byte ActorTypeAt(int worldX, int worldY, bool streamedCollision)
+        {
+            // $EC91 reads the live or restored page, including the edges a boss has cleared.
+            // Standalone map queries can also operate on a decoded room before streaming starts.
+            return NativeBandQueued != null || _restoredCollisionWindow || streamedCollision
+                ? StreamedTypeAt(worldX, worldY) : TypeAt(worldX, worldY);
+        }
+
+        internal System.ReadOnlySpan<byte> CollisionWindow => _collisionWindow;
+
+        internal byte ReadWrappedProbe(byte index, byte quadrant, out bool shiftHigh)
+        {
+            byte mask = _decoder.ProbeMask(quadrant);
+            shiftHigh = mask == 0;
+            byte cell = _collisionWindow[index];
+            return (byte)(shiftHigh ? cell >> 4 : cell & mask);
+        }
+
+        public void RestoreCollisionState(System.ReadOnlySpan<byte> ram)
+        {
+            RestoreCollisionWindow(ram.Slice(0x600, 256));
+            ProbeAddress.Quadrant = ram[4];
+            ProbeAddress.Cell = ram[5];
+            ProbeAddress.Y = (ushort)(ram[7] | ram[8] << 8);
+        }
+
+        internal void SelectFinalArenaTiles()
+        {
+            StreamingPlayer.TilesetBank = 4;
+            if (_world.SetBank == 4) return;
+            ApplyTilesetBank(4);
+        }
+
+        /// <summary>Restore the streamed $0600 page when resuming a captured frame.</summary>
+        public void RestoreCollisionWindow(System.ReadOnlySpan<byte> page)
+        {
+            if (page.Length != _collisionWindow.Length)
+                throw new System.ArgumentException("Expected a 256-byte collision page.", nameof(page));
+            page.CopyTo(_collisionWindow);
+            _restoredCollisionWindow = true;
+        }
+
+        internal void ClearArenaEdges(bool oddPage = false) // bank 1 $B454/$B487
+        {
+            int first = oddPage ? 0x80 : 0;
+            for (int band = first; band < first + 0x80; band += 16)
+                _collisionWindow[band] = _collisionWindow[band + 15] = 0;
+        }
+
+        internal void RestoreLoaderBand(System.ReadOnlySpan<byte> tiles) => tiles.CopyTo(_bandTable);
+
+        /// <summary>One physical $0140,X store in the clocked $EA5F quadrant loop.
+        /// $EB0B maps q=0..3 to Y=0,2,8,10; the four stores write +0,+1,+4,+5.
+        /// A room-0 pass never reaches these PCs and therefore retains the previous block.</summary>
+        public int StreamBandStore(byte cursor, int gridIndex, int quadrant, ushort pc)
+        {
+            byte roomId = (uint)gridIndex < (uint)_world.Grid.Length ? _world.Grid[gridIndex] : (byte)0;
+            if (roomId == 0 || (uint)quadrant > 3) return -1;
+            if (!TryGetRoom(gridIndex,
+                    out byte[] tiles, out _, out _))
+                throw new System.NotSupportedException("Loader band store room unavailable");
+            int destination = (quadrant & 2) * 4 + (quadrant & 1) * 2;
+            destination += pc switch
+            {
+                0xEAA8 => 0,
+                0xEAAE => 1,
+                0xEAB4 => 4,
+                0xEABA => 5,
+                _ => throw new System.ArgumentOutOfRangeException(nameof(pc))
+            };
+            int source = ((cursor & 7) * 4 + destination / 4) * 32
+                + ((cursor >> 4) & 7) * 4 + destination % 4;
+            _bandTable[destination] = tiles[source];
+            return destination;
         }
 
         /// <summary>$E7C6 row service: paint the 32-tile row <paramref name="ntRow"/> from
         /// the room at <paramref name="gridIndex"/> into nametable page <paramref name="page"/>,
-        /// plus the eight attribute bytes for that row group. The ROM queues the same row at
-        /// $0360 and its attribute run at $0383; direct writes land before the next NMI publish.
-        /// Room 0 is the $7FC0 guard: $EB27 returns $7FC0/$7F and $EA36 leaves the previous
-        /// 4×4 block in $0140, so the row keeps the last band content and is not overwritten.</summary>
-        public void PaintRow(int ntRow, int gridIndex, int page)
+        /// plus the attribute nibbles selected by $EA16. With a clocked queue, update the
+        /// CPU collision and macro state here and let $C119 publish the descriptors.
+        /// A zero room reuses the four tiles already in the selected row of $0140.</summary>
+        public void PaintRow(int ntRow, int gridIndex, int page, int serviceMode = 8, bool writeVram = true)
         {
             if ((uint)ntRow >= 30u) return;                   // $E7C6 wraps at 30; status rows stay untouched
             if ((uint)gridIndex >= (uint)_world.Grid.Length) return;
             byte roomId = _world.Grid[gridIndex];
-            if (roomId == 0) { PaintRowEdge(ntRow, gridIndex, page); NativeRowQueued?.Invoke(this, ntRow, gridIndex, page); return; } // $EB27 → $7FC0, $EA36 early RTS
-            int cell = gridIndex % _world.RowWidth;
-            int sourceRow = gridIndex / _world.RowWidth;
-            if (!TryGetRoom(cell * 32, sourceRow, out byte[] tiles, out byte[] meta, out byte[] attrs))
+            if (roomId == 0)
+            {
+                NativeRowQueued?.Invoke(this, ntRow, gridIndex, page);
+                for (int col = 0; col < 8; col++)
+                    StoreRowCollision(page, ntRow, col, serviceMode);
+                PaintRowEdge(ntRow, gridIndex, page, writeVram);
+                return;
+            }
+            if (!TryGetRoom(gridIndex, out byte[] tiles, out byte[] meta, out byte[] attrs))
                 return;
             var nt = _ppu.NametableRam;
             int baseNt = (page & 1) * 0x400;
             int dst = baseNt + ntRow * 32;
             int src = ntRow * 32;
-            for (int col = 0; col < 32; col++) nt[dst + col] = tiles[src + col];
+            if (writeVram) System.Array.Copy(tiles, src, nt, dst, 32);
             int attrRow = ntRow >> 2;
+            int attrMask = _decoder.RowPaletteMask(serviceMode, ntRow);
             for (int attrCol = 0; attrCol < 8; attrCol++)
             {
-                int value = 0;
-                for (int q = 0; q < 4; q++)
+                if (writeVram && attrMask != 0)
                 {
-                    int mrow = attrRow * 2 + (q >> 1);
-                    int mcol = attrCol * 2 + (q & 1);
-                    value |= (attrs[meta[mrow * 16 + mcol]] & 3) << (q * 2);
+                    int value = 0;
+                    for (int q = 0; q < 4; q++)
+                    {
+                        int mrow = attrRow * 2 + (q >> 1);
+                        int mcol = attrCol * 2 + (q & 1);
+                        value |= (attrs[meta[mrow * 16 + mcol]] & 3) << (q * 2);
+                    }
+                    int index = baseNt + 0x3C0 + attrRow * 8 + attrCol;
+                    nt[index] = (byte)((nt[index] & ~attrMask) | (value & attrMask));
                 }
-                nt[baseNt + 0x3C0 + attrRow * 8 + attrCol] = (byte)value;
+                if (attrCol == 7) RefreshBandTable(attrRow, attrCol, tiles, meta, attrs);
+                else ReadBandCollision(attrRow, attrCol, meta, attrs);
+                StoreRowCollision(page, ntRow, attrCol, serviceMode);
             }
-            RefreshBandTable(ntRow >> 2, 7, tiles, meta, attrs);
-            PaintRowEdge(ntRow, gridIndex, page);
+            PaintRowEdge(ntRow, gridIndex, page, writeVram);
             NativeRowQueued?.Invoke(this, ntRow, gridIndex, page);
         }
 
-        private void PaintRowEdge(int ntRow, int gridIndex, int page)
+        private void PaintRowEdge(int ntRow, int gridIndex, int page, bool writeVram)
         {
             bool right = page != _world.RowWidth - 1;
             int neighbor = (gridIndex + (right ? 1 : -1)) & 0xFF;
@@ -246,11 +377,13 @@ namespace Darkwing.Core
                 neighbor = (gridIndex - 1) & 0xFF;
                 if (GridByte(neighbor) == 0) return;
             }
-            int cell = neighbor % _world.RowWidth;
-            int sourceRow = neighbor / _world.RowWidth;
-            if (!TryGetRoom(cell * 32, sourceRow, out byte[] tiles, out byte[] meta, out byte[] attrs)) return;
+            if (!TryGetRoom(neighbor, out byte[] tiles, out byte[] meta, out byte[] attrs)) return;
             int attributeColumn = right ? 0 : 7;
             RefreshBandTable(ntRow >> 2, attributeColumn, tiles, meta, attrs);
+            int index = (((page & 1) ^ 1) << 7) | ((ntRow >> 2) << 4) | (attributeColumn << 1);
+            _collisionWindow[index] = _bandCollision[0];
+            _collisionWindow[index + 1] = _bandCollision[1];
+            if (!writeVram) return;
             int baseNt = ((page & 1) ^ 1) * 0x400;
             int destinationColumn = right ? 0 : 30;
             int sourceColumn = right ? 0 : 2;
@@ -274,14 +407,41 @@ namespace Darkwing.Core
             {
                 int mrow = bandRow * 2 + (q >> 1);
                 int mcol = attrCol * 2 + (q & 1);
-                _bandPalettes[q] = attrs[meta[mrow * 16 + mcol]];
+                _bandPalettes[q] = (byte)(attrs[meta[mrow * 16 + mcol]] & 3);
+            }
+            ReadBandCollision(bandRow, attrCol, meta, attrs);
+        }
+
+        private void ReadBandCollision(int bandRow, int column, byte[] meta, byte[] attributes)
+        {
+            int top = bandRow * 32 + column * 2;
+            for (int half = 0; half < 2; half++)
+            {
+                int lower = bandRow == 7 ? 0 : attributes[meta[top + 16 + half]] & 0xF0;
+                _bandCollision[half] = (byte)((attributes[meta[top + half]] >> 4) | lower);
+            }
+        }
+
+        private void StoreRowCollision(int page, int row, int column, int serviceMode)
+        {
+            // $EA16 selects the rows that update attributes and collision nibbles.
+            int phase = row & 3;
+            if (serviceMode != 8 && (phase & 1) == (serviceMode >> 2)) return;
+            int mask = phase < 2 ? 0x0F : 0xF0;
+            int index = ((page & 1) << 7) | ((row >> 2) << 4) | (column << 1);
+            for (int half = 0; half < 2; half++)
+            {
+                _bandCollision[half] &= (byte)mask;
+                _collisionWindow[index + half] = (byte)((_collisionWindow[index + half] & ~mask) | _bandCollision[half]);
             }
         }
 
         private void StreamColumn(int worldTileCol, int sourceRow, int page)
         {
             int inRoomCol = worldTileCol & 31;            // 32 tile columns per 256px cell
-            if (!TryGetRoom(worldTileCol, sourceRow, out byte[] tiles, out byte[] meta, out byte[] attrs)) return;
+            int col = worldTileCol >> 5;
+            if ((uint)col >= (uint)GridWidth || !TryGetRoom(_gridOffset + sourceRow * GridWidth + col,
+                    out byte[] tiles, out byte[] meta, out byte[] attrs)) return;
             var nt = _ppu.NametableRam;
             int baseNt = page * 0x400;
             int ringCol = inRoomCol;
@@ -294,24 +454,24 @@ namespace Darkwing.Core
                 WriteAttrQuadrant(nt, baseNt, meta, attrs, mrow, inRoomCol >> 1);
         }
 
-        /// <summary>The decoded 32×32 tile / 16×16 metatile / metatile-palette arrays that
-        /// own this world tile column, building an off-row room on demand.</summary>
-        private bool TryGetRoom(int worldTileCol, int sourceRow, out byte[] tiles, out byte[] meta, out byte[] attrs)
+        private (byte[] tiles, byte[] meta, byte[] attrs, byte[] types) DecodeRoom(byte roomId)
         {
-            int cell = worldTileCol >> 5;
-            tiles = meta = attrs = null;
-            if (cell >= _world.RowWidth || sourceRow >= _world.GridRows) return false;
-            if (sourceRow == _row) { tiles = _roomTiles[cell]; meta = _roomMeta[cell]; attrs = _roomAttrs[cell]; return true; }
-            int key = sourceRow * _world.RowWidth + cell;
-            if (!_visualRooms.TryGetValue(key, out var room))
+            if (!_rooms.TryGetValue(roomId, out var room))
             {
-                tiles = new byte[1024]; attrs = new byte[256];
-                _decoder.Decode(_world, _world.CellAt(sourceRow, cell), new byte[64], tiles, new byte[256]);
-                meta = (byte[])_decoder.MetaGrid.Clone();
-                for (int m = 0; m < 256; m++) attrs[m] = (byte)(_decoder.TypeBytes[m] & 3);
-                room = (tiles, meta, attrs); _visualRooms[key] = room;
+                var tiles = new byte[1024];
+                var types = new byte[256];
+                _decoder.Decode(_world, roomId, new byte[64], tiles, types);
+                room = (tiles, (byte[])_decoder.MetaGrid.Clone(), (byte[])_decoder.TypeBytes.Clone(), types);
+                _rooms.Add(roomId, room);
             }
-            (tiles, meta, attrs) = room;
+            return room;
+        }
+
+        private bool TryGetRoom(int gridIndex, out byte[] tiles, out byte[] meta, out byte[] attrs)
+        {
+            tiles = meta = attrs = null;
+            if ((uint)gridIndex >= (uint)_world.Grid.Length) return false;
+            (tiles, meta, attrs, _) = DecodeRoom(_world.Grid[gridIndex]);
             return true;
         }
 
@@ -346,22 +506,9 @@ namespace Darkwing.Core
             if ((uint)cell >= (uint)_world.RowWidth) return 0;
             int row = (worldY & 0xFF) >> 4;
             int worldRow = (worldY >> 8) & 0xFF;
-            if ((uint)worldRow >= (uint)GridRows) return 0;
-            byte[] types;
-            if (worldRow == _row) types = _roomTypes[cell];
-            else
-            {
-                // A vertical camera window spans two 240px rows. Its lower strip still
-                // contains the old row after $FB changes; use the probe's actual room.
-                int key = worldRow * _world.RowWidth + cell;
-                if (!_collisionRooms.TryGetValue(key, out types))
-                {
-                    types = new byte[256];
-                    _decoder.Decode(_world, _world.CellAt(worldRow, cell), new byte[64], new byte[1024], types);
-                    _collisionRooms[key] = types;
-                }
-            }
-            return types[row * 16 + ((worldX & 0xFF) >> 4)];
+            int gridIndex = _gridOffset + worldRow * GridWidth + cell;
+            if ((uint)gridIndex >= (uint)_world.Grid.Length) return 0;
+            return DecodeRoom(_world.Grid[gridIndex]).types[row * 16 + ((worldX & 0xFF) >> 4)];
         }
     }
 }

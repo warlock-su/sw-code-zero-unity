@@ -5,6 +5,7 @@ import argparse
 import bisect
 import collections
 import csv
+import json
 from pathlib import Path
 
 
@@ -163,13 +164,132 @@ def analyze_dependencies(windows, nmis, polls, poll_marks, yield_commits, focus)
     print('scope: executed short world windows; long loader/resident paths require their own continuation contracts')
 
 
+def compare_native_clock(trace: Path, native: Path, first: int, last: int):
+    """Compare uninterrupted spans on a common cold-boot, physical-poll axis."""
+    if first < 1 or last < first:
+        raise ValueError('Invalid physical poll interval')
+    marks = collections.defaultdict(lambda: collections.defaultdict(list))
+    addresses = {'0000', 'C000', 'C0A1', 'C0DC', 'C114', 'C162', 'FECF', 'CA40', 'CA59', 'CABB', 'FF17'}
+    with trace.open() as stream:
+        for row in csv.DictReader(stream):
+            poll = int(row['poll'])
+            if first <= poll <= last and row['pc'] in addresses:
+                marks[poll][row['pc']].append(int(row['cycle']))
+    stats = {name: {'compared': 0, 'different': 0, 'firstDifference': None}
+             for name in ('player', 'prefix', 'tail', 'card', 'publication', 'audio', 'controllerRead')}
+    with native.open() as stream:
+        seen = first - 1
+        for row in csv.DictReader(stream):
+            poll = int(row['physical'])
+            if poll < first: continue
+            if poll > last: break
+            if poll != seen + 1 or poll not in marks:
+                raise ValueError(f'Missing or repeated physical poll at {poll}')
+            seen = poll
+            pcs = marks[poll]
+            # frame_timing.lua emits 0000 at the physical input boundary and C162
+            # whenever the game strobes the pads. Its terminal sentinel has no NMI.
+            if pcs['0000'] and pcs['C114']:
+                read = int(row['read'])
+                expected_read = int(bool(pcs['C162']))
+                item = stats['controllerRead']
+                item['compared'] += 1
+                if read != expected_read:
+                    item['different'] += 1
+                    if item['firstDifference'] is None:
+                        item['firstDifference'] = dict(poll=poll, native=read, original=expected_read)
+            def compare(name, column, begin, end, adjustment=0, allow_loop=False):
+                if not pcs[begin] or (not allow_loop and len(pcs[begin]) != 1) or len(pcs[end]) != 1: return
+                start, stop = pcs[begin][0], pcs[end][0]
+                value = int(row[column])
+                if value < 0 or stop < start or any(start < nmi < stop for nmi in pcs['C000']): return
+                expected = stop - start + adjustment
+                item = stats[name]
+                item['compared'] += 1
+                if value != expected:
+                    item['different'] += 1
+                    if item['firstDifference'] is None:
+                        item['firstDifference'] = dict(poll=poll, native=value, original=expected)
+            if row['read'] == '1' and row['clockAfter'] == 'Waiting':
+                compare('player', 'playerCycles', 'CA40', 'CA59', -18)
+                compare('prefix', 'prefixCycles', 'FECF', 'CABB')
+                compare('tail', 'tailCycles', 'CABB', 'FF17', 4)
+            compare('card', 'cardBodyCycles', 'FECF', 'FF17', 4)
+            if len(pcs['C000']) == 1:
+                compare('publication', 'pubOdd' if pcs['C000'][0] % 2 else 'pubEven', 'C000', 'C0A1')
+            # $C0F3 returns to $C0DC for each queued command before the single RTI.
+            compare('audio', 'audioCycles', 'C0DC', 'C114', 6, allow_loop=True)
+    if seen != last or not any(s['compared'] for s in stats.values()):
+        raise ValueError('Incomplete range or no comparable instruction intervals')
+    return stats
+
+
+def compare_bank6_calls(trace, slots, entry, first, last):
+    """Compare a dispatched bank-6 handler from its entry through its RTS to $8027."""
+    if not 0x8000 <= entry < 0xC000 or entry == 0x8027 or not 1 <= first <= last:
+        raise ValueError('Expected a bank-6 handler entry and a valid physical poll interval')
+    prices = {}
+    with slots.open() as stream:
+        for row in csv.DictReader(stream):
+            poll = int(row['poll'])
+            if first <= poll <= last:
+                key = poll, int(row['slot'])
+                if key in prices:
+                    raise ValueError(f'Duplicate native slot at {key}')
+                prices[key] = int(row['behaviorCycles'])
+
+    stats = dict(compared=0, different=0, unsupported=0, interrupted=0, firstDifference=None)
+    pending = None
+    entry_pc = f'{entry:04X}'
+    with trace.open() as stream:
+        for row in csv.DictReader(stream):
+            poll = int(row['poll'])
+            if poll < first: continue
+            if poll > last: break
+            if row['pc'] == 'C000' and pending is not None:
+                stats['interrupted'] += 1
+                pending = None
+            if row['bank'] != '06': continue
+            if row['pc'] == entry_pc:
+                if pending is not None: raise ValueError('Missing bank-6 dispatch return')
+                pending = poll, int(row['x'], 16), int(row['cycle'])
+            elif row['pc'] == '8027' and pending is not None:
+                start_poll, slot, start_cycle = pending
+                original = int(row['cycle']) - start_cycle
+                native = prices[start_poll, slot]
+                pending = None
+                if native < 0:
+                    stats['unsupported'] += 1
+                    continue
+                stats['compared'] += 1
+                if native != original:
+                    stats['different'] += 1
+                    if stats['firstDifference'] is None:
+                        stats['firstDifference'] = dict(poll=start_poll, slot=slot, native=native, original=original)
+    if not stats['compared'] and not stats['unsupported']:
+        raise ValueError('No completed bank-6 calls to compare')
+    return stats
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trace', type=Path)
     parser.add_argument('--oam', type=Path, help='Additional measured $CAD1 entry clocks from oam_timing.lua')
     parser.add_argument('--dependencies', action='store_true', help='Measured prefix sensitivity and yield-commit timing')
     parser.add_argument('--focus', nargs=2, type=int, default=(6378, 6402), metavar=('FIRST', 'LAST'))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--native-clock', type=Path, help='retime clock-cycles CSV on the same physical poll axis')
+    mode.add_argument('--bank6-slots', type=Path, help='slots CSV from the same physical input')
+    parser.add_argument('--entry', type=lambda value: int(value, 16), help='Bank-6 handler entry in hex; trace this PC and 8027')
     args = parser.parse_args()
+    if bool(args.bank6_slots) != (args.entry is not None):
+        parser.error('--bank6-slots and --entry must be supplied together')
+    if args.bank6_slots:
+        print(json.dumps(compare_bank6_calls(args.trace, args.bank6_slots, args.entry, *args.focus), indent=2))
+        return
+    if args.native_clock:
+        print(json.dumps(compare_native_clock(args.trace, args.native_clock, *args.focus), indent=2))
+        return
     analyze(args.trace, args.oam, args.dependencies, args.focus)
 
 

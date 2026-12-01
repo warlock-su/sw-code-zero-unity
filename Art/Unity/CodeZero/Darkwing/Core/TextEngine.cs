@@ -11,7 +11,7 @@ namespace Darkwing.Core
     ///                               — stream pointer pair, low at $ABAA, high at $ABBD
     ///   $AA11/$AA15/$AA19           — $0E (byte index) = $10 (line) = $11 (column) = 0
     ///   $AA1B  for $62 not in {$0E,$0F}: LDA $14 / AND #$10 / BEQ work / RTS
-    ///                               — holding START freezes the typewriter (it does not skip)
+    ///                               — a Start press returns at the first page, a line break or a page flip
     ///   $AA2C  LDX $10 / LDA $AAD7,X / STA $0360 / LDA $AADA,X / CLC / ADC $11 / STA $0361
     ///                               — the VRAM queue head is [hi][lo][count][data...] ($C119):
     ///                                 $AAD7 = {22,23,23} is the HIGH byte, $AADA = {E2,22,62}
@@ -29,6 +29,7 @@ namespace Darkwing.Core
     {
         public System.Action<int, byte, bool> NativeQueueWrite;
         public System.Action<int[], byte, bool> NativeQueueClear;
+        internal System.Action<int[], byte, bool> NativeMapQueueClear;
         // Bank-2 addresses. Every exported bank asset is exactly one 16 KB PRG bank mapped at
         // $8000-$BFFF, so the array index of an address is `addr - $8000` (no bank number).
         private const int PtrLoTable = 0xABAA - 0x8000;   // $ABAA stream pointer, low bytes
@@ -58,6 +59,7 @@ namespace Darkwing.Core
         private bool _initialGate;
         private bool _resumeTypedWalk;
         public bool WalkRequired { get; private set; }
+        internal int MapLineBreaksThisTick { get; private set; }
         public bool DeferWrites;
         private readonly System.Collections.Generic.List<(int addr, byte tile)> _pendingWrites
             = new System.Collections.Generic.List<(int, byte)>();
@@ -127,9 +129,10 @@ namespace Darkwing.Core
         {
             SfxToPlay = 0;
             WalkRequired = false;
+            MapLineBreaksThisTick = 0;
             if (!_running) return;
             _frame = frameCounter;
-            // $AA67 runs after the previous glyph's $F89A returns, including
+            // $AA67 and the map's $A359 run after the previous glyph's $F89A returns, including
             // when the next byte is a line break or the final $FF terminator.
             if (_resumeTypedWalk)
             {
@@ -141,7 +144,9 @@ namespace Darkwing.Core
             // breaks and the terminator. It does not auto-advance ordinary dialogs.
             if (_waiting)
             {
-                WriteTile(_mapMode ? 0x2379 : 0x22FE, (byte)((_frame & 0x10) == 0 ? 0xFE : 0x02));
+                byte marker = (_frame & 0x10) == 0 ? (byte)0xFE :
+                    !_mapMode && _streamId == 0x11 ? (byte)0x00 : (byte)0x02; // $AB8B-$AB9F
+                WriteTile(_mapMode ? 0x2379 : 0x22FE, marker);
                 if ((padHeld & (_mapMode ? 0xC3 : ConfirmBits)) == 0) { WalkRequired = true; return; }
                 _waiting = false;
                 if (_endWait || (!_mapMode && (padHeld & StartBit) != 0))
@@ -155,6 +160,7 @@ namespace Darkwing.Core
                 // $00/$08/$0C/$08 over f1485→f1486, then stepped both on f1487.
                 ClearTextLines(); _line = _column = 0;
                 _pendingYields = 1; _cleared = true;
+                _initialGate = true; // $AA9B jumps to $AA13
                 return;
             }
 
@@ -166,13 +172,11 @@ namespace Darkwing.Core
                 if (_pendingYields > 0) return;
             }
 
-            // $AA1B is tested once after the opening clear, before the $AA2C loop.
-            // A Start edge there returns from the dialog; later typing never re-tests it.
+            // $AA13 enters $AA1B after a box clear.
             if (_initialGate)
             {
                 _initialGate = false;
-                if (!_mapMode && !AutoAdvance && (padHeld & StartBit) != 0)
-                { _running = false; Done = true; return; }
+                if (ExitAtStartGate(padHeld)) return;
             }
             WalkRequired = true;
 
@@ -191,8 +195,14 @@ namespace Darkwing.Core
                 }
                 if (b == 0xFE)
                 {
+                    if (_mapMode) MapLineBreaksThisTick++;
                     _line++;
-                    if (_line < LineCount) { _column = 0; continue; }
+                    if (_line < LineCount)
+                    {
+                        _column = 0;
+                        if (ExitAtStartGate(padHeld)) return; // $AA83 BNE $AA17
+                        continue;
+                    }
                     // $AA85: page flip — one yield, then $AADD clears and lines restart at 0.
                     if (!AutoAdvance) { _waiting = true; _endWait = false; }
                     else { _pendingYields = 1; _cleared = false; _line = _column = 0; }
@@ -200,15 +210,22 @@ namespace Darkwing.Core
                 }
                 WriteTile(_lineAddr[_line] + _column, (byte)b);
                 _column++;
-                if (_mapMode)
-                { if ((_frame & 3) == 0) SfxToPlay = 0x3F; }
-                else _resumeTypedWalk = true;
+                _resumeTypedWalk = true;
                 return;
             }
         }
 
         /// <summary>$0E/$0F are the intro dialogs: they never wait for the pad.</summary>
         private bool AutoAdvance => _streamId == 0x0E || _streamId == 0x0F;
+
+        private bool ExitAtStartGate(byte buttons)
+        {
+            if (_mapMode || AutoAdvance || (buttons & StartBit) == 0) return false;
+            _running = false;
+            Done = true;
+            WalkRequired = false; // $AA2B RTS before the next glyph's $F89A
+            return true;
+        }
 
         /// <summary>The $AB57 wait for every other stream: A/B/START ends the page.</summary>
         public bool WaitingForInput => _running && _waiting;
@@ -218,12 +235,13 @@ namespace Darkwing.Core
         public void ClearTextLines()
         {
             byte blank = (byte)(_streamId == 0x0E || _streamId == 0x0F || _streamId == 0x11 ? 0x00 : 0x02);
-            bool grouped = !_mapMode && NativeQueueClear != null;
+            var clear = _mapMode ? NativeMapQueueClear : NativeQueueClear;
+            bool grouped = clear != null;
             for (int i = 0; i < LineCount; i++)
                 for (int t = 0; t < (_mapMode ? 19 : LineTiles); t++)
                     WriteTile(_lineAddr[i] + t, blank, !grouped);
             WriteTile(_mapMode ? 0x2379 : 0x22FE, blank, !grouped);
-            if (grouped) NativeQueueClear(_lineAddr, blank, DeferWrites);
+            if (grouped) clear(_lineAddr, blank, DeferWrites);
         }
 
         /// <summary>One ROM queue entry: [hi][lo][count-1][tile][$FF terminator].</summary>

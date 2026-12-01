@@ -110,7 +110,7 @@ public static class PhysCompare
                 first.Active = true; first.Flags = 0x90; first.BehaviorParam = 0x87;
                 first.X = 0x1D1; first.Y = 0x03B0;
             }
-            move.Invoke(player, new object[] { right });
+            move.Invoke(player, new object[] { right, false });
             bool expectedRight = probeRight ?? (right ? expectedX >= startX : expectedX > startX);
             int expectedProbe = expectedX + (expectedRight ? 12 : -12);
             byte expectedFraction = right ? (byte)0x78 : (byte)0x88;
@@ -269,17 +269,46 @@ public static class PhysCompare
         typeof(Darkwing.Core.PlayerCore).GetField("_cardWait", binding).SetValue(game.Player, (byte)2);
         var nmi = typeof(Darkwing.Core.DarkwingGame).GetMethod("BeginNmi", binding);
         var shadowField = typeof(Darkwing.Core.OamDispatcher).GetField("_shadow", binding);
+        game.Ppu.WriteRegister(0x2000, 0x80);
         game.Oam.BlitMissionCard(bank2, 0);
-        byte[] expected = (byte[])((byte[])shadowField.GetValue(game.Oam)).Clone();
-        nmi.Invoke(game, null);
+        byte[] shadow = (byte[])shadowField.GetValue(game.Oam);
+        shadow[2] = 0xFF;
+        shadow[6] = 0x1C;
+        shadow[254] = 0x3E;
+        byte[] beforeDma = (byte[])shadow.Clone();
+        byte[] expected = (byte[])shadow.Clone();
+        expected[2] = 0xE3;
+        expected[6] = 0;
+        expected[254] = 0x22;
+        nmi.Invoke(game, new object[] { false });
         bool published = System.Linq.Enumerable.SequenceEqual(expected, game.Ppu.Oam);
+        bool cpuPreserved = System.Linq.Enumerable.SequenceEqual(beforeDma, shadow);
         byte[] previousDma = (byte[])game.Ppu.Oam.Clone();
         game.RenderOff();
         game.Oam.BlitMissionCard(bank2, 1);
-        nmi.Invoke(game, null);
+        nmi.Invoke(game, new object[] { false });
         bool held = System.Linq.Enumerable.SequenceEqual(previousDma, game.Ppu.Oam);
-        return published && held ? "PASS yield NMI publishes pending OAM; render-off control preserves previous DMA"
-            : $"FAIL yield OAM published={published} renderOffPreserved={held}";
+        if (!published || !held || !cpuPreserved)
+            return $"FAIL yield OAM published={published} renderOffPreserved={held} cpuPreserved={cpuPreserved}";
+
+        game.Bank4 = Read("prg_bank4");
+        game.Bank5 = Read("prg_bank5");
+        var type = typeof(Darkwing.Core.DarkwingGame);
+        var sectionStage = type.GetField("_sectionStage", binding);
+        var fadeFrame = type.GetField("_fadeFrame", binding);
+        var advance = type.GetMethod("AdvanceSectionStage", binding);
+        foreach (byte id in new byte[] { 0, 2, 3, 4, 15, 6, 0xC5, 8, 10, 12, 14 })
+        {
+            game.Player.CheckpointId = id;
+            sectionStage.SetValue(game, 3);
+            fadeFrame.SetValue(game, (byte)0);
+            advance.Invoke(game, null);
+            bool arena = id is 4 or 6 or 8 or 10 or 12 or 14;
+            if (game.Oam.UseBank4Tables != arena) return $"FAIL section {id:X2} fade selected the wrong sprite bank";
+        }
+        game.ResidentWalk();
+        return game.Oam.UseBank4Tables ? "FAIL ordinary resident walk retained arena sprite bank"
+            : "PASS OAM DMA, CPU shadow and render-off controls; section fade sprite banks";
     }
 
     public static string RowBandCacheContract()
@@ -627,6 +656,7 @@ public static class PhysCompare
         p.PalStep3E = ram0[0x3E];
         p.PalIndex3F = ram0[0x3F];
         p.PendingMissionFlag = ram0[0x66];
+        p.SteelbeakReleased = ram0[0x63];
         // $54 picks the panel's weapon name ($904E) and the slot-3 anim override, $60/$61 are
         // the two gas digits the panel draws — pause goldens have to carry them as captured.
         if (pause)
@@ -721,6 +751,7 @@ public static class PhysCompare
             s0.AnimTimer = ram0[0x430];
         }
 
+        map.RestoreCollisionState(ram0);
         // These historical "enemy" captures contain the city-map service, not a mission.
         // Restore its scheduler ownership as well as the slot RAM. Keep SlotsEqual unchanged.
         if (mapScreen)
@@ -2368,15 +2399,238 @@ public static class PhysCompare
         g.Player.X=0x100;g.Player.Y=0x300;g.Player.ResetHud();g.Oam.HudActive=true;g.ResidentWalk();
         if(g.Objects.Slots[1].ScreenX!=24||g.Objects.Slots[1].ScreenY!=28)
             throw new System.Exception("HUD still executes the absolute-position update");
-        return "PASS cleared-map progression, C4 selection, preserved behavior, and HUD screen position (diagnostic fixture)";
+        var map = typeof(Darkwing.Core.GameFlow).GetMethod("BeginResidentMap", flags);
+        var select = typeof(Darkwing.Core.GameFlow).GetMethod("SelectMapBubble", flags);
+        var cleared = typeof(Darkwing.Core.GameFlow).GetField("_clearedMission", flags);
+        foreach (byte lastMission in new byte[] { 3, 4, 5 })
+        {
+            byte priorMask = (byte)(0x3F ^ (1 << lastMission));
+            flow.World.CompletedCount = 6;
+            flow.World.CompletedMask = priorMask;
+            cleared.SetValue(flow, lastMission);
+            g.Objects.Slots[3].AnimNumber = 0x2F;
+            g.Objects.Slots[4].AnimNumber = 0xAD;
+            map.Invoke(flow, new object[] { false });
+            if (flow.World.CompletedMask != priorMask || g.Objects.Slots[2].AnimNumber != 0xBB ||
+                g.Objects.Slots[3].AnimNumber != 0x2F || g.Objects.Slots[4].AnimNumber != 0xAD ||
+                g.Objects.Slots[3].Active || g.Objects.Slots[4].Active)
+                throw new System.Exception("The one-bubble map must bypass the completion-mask and cleared-bubble writes");
+            select.Invoke(flow, null);
+            if (flow.World.CurrentWorld != 6 || flow.World.StreamId != 6 || flow.World.CompletedMask != priorMask ||
+                g.Objects.Slots[3].AnimNumber != 0x73 || g.Objects.Slots[4].AnimNumber != 0x73)
+                throw new System.Exception("Final selection must seed both other slots and keep the final mission available");
+        }
+        flow.World.CompletedCount = 5;
+        flow.World.CompletedMask = 0x17;
+        flow.World.LastOutcome = 0xFF;
+        cleared.SetValue(flow, (byte)5);
+        map.Invoke(flow, new object[] { false });
+        if (flow.World.CompletedMask != 0x17)
+            throw new System.Exception("Returning to the map after a loss must preserve the mask");
+        return "PASS cleared-map progression, C4 selection, preserved behavior, HUD screen position, sixth win in all three orders and loss return";
+    }
+
+    public static string SectionAudioContract()
+    {
+        int checks=0;
+        void Check(bool ok,string label){if(!ok)throw new System.Exception(label);checks++;}
+        var g=new Darkwing.Core.DarkwingGame { Bank7=File.ReadAllBytes(Root+"/Art/Unity/CodeZero/Darkwing/Data/world_bank7.bytes") };
+        var queue=(byte[])typeof(Darkwing.Core.DarkwingGame).GetField("_audioQueue",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(g);
+        Check(queue.All(v=>v==0x88),"section audio fixture starts with an empty ring");
+        g.PlaySound(4);
+        g.LoadSection(2);
+        Check(g.Player.SectionRingEvent==0x0F,"E3BA reads section 2 music $0F from ROM $E611");
+        Check(g.AudioLastId==0x0F&&queue[0]==4&&queue[1]==0x0F,"E3BF enqueues the section event after the prior task");
+        Check(queue.Skip(2).All(v=>v==0x88),"E3BF enqueues exactly one section event");
+        return "PASS "+checks+" checks: section $E3BA/$E3BF music ownership";
+    }
+
+    public static string DialogAudioContract()
+    {
+        int checks=0;
+        void Check(bool ok,string label){if(!ok)throw new System.Exception(label);checks++;}
+        byte[] D(string name) => File.ReadAllBytes(Root + "/Art/Unity/CodeZero/Darkwing/Data/" + name + ".bytes");
+        var data = Darkwing.Core.DataLoader.Load(D("chr_full"), D("levelsets"), D("screens"), D("levels"), D("anims"));
+        var g = new Darkwing.Core.DarkwingGame(data) { Bank7 = D("world_bank7"), Bank2 = D("prg_bank2") };
+        var flow=new Darkwing.Core.GameFlow(g,null);
+        const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var queue=(byte[])typeof(Darkwing.Core.DarkwingGame).GetField("_audioQueue",flags).GetValue(g);
+        Check(queue.All(v=>v==0x88),"dialog audio fixture starts with an empty ring");
+        g.PlaySound(0xF0);
+        typeof(Darkwing.Core.GameFlow).GetField("_dialogStage",flags).SetValue(flow,2);
+        typeof(Darkwing.Core.GameFlow).GetMethod("StepResidentDialog",flags).Invoke(flow,new object[]{default(Darkwing.Core.NesButtons)});
+        Check(g.AudioLastId==0xF2,"C995/C997 set the dialog audio command $F2");
+        Check(queue[0]==0xF0&&queue[1]==0xF2,"C997 enqueues $F2 after the prior title command");
+        Check(queue.Skip(2).All(v=>v==0x88),"dialog transition enqueues exactly one additional command");
+        return "PASS "+checks+" checks: dialog $C995/$C997 audio ownership";
     }
 
     public static string Mission1Contracts()
     {
         return string.Join("\n",new[]{G92Exit(),HorizontalPushContract(),PauseActivityContract(),DeathSoundContract(),AirShotContract(),PickupContract(),WeaponSwitchContract(),
             CrouchDropContract(),QuackerjackKickContract(),LobAndFlashContract(),BossTailContract(),
-            SceneDescriptorContract(),OffscreenAnimationContract(),PlayerPoseContract(),
-            ResidentReturnContract(),CompletedMapContract()});
+            SceneDescriptorContract(),SectionAudioContract(),DialogAudioContract(),OffscreenAnimationContract(),PlayerPoseContract(),
+            ResidentReturnContract(),CompletedMapContract(),ChaserContract(),ArenaCollisionContract(),YieldOamPublishContract(),VerticalRowPublicationContract(),HorizontalBandPublicationContract()});
+    }
+
+    public static string HorizontalBandPublicationContract()
+    {
+        byte[] Read(string name) => File.ReadAllBytes(Path.Combine(Root, "Art/Unity/CodeZero/Darkwing/Data", name + ".bytes"));
+        byte[] bank = Read("world_bank7");
+        var decoder = new Darkwing.Core.RoomDecoder(Read("prg_bank0"), Read("prg_bank1"), bank, Read("levelsets"));
+        var world = decoder.GetWorld(0);
+        int pair = Enumerable.Range(0, world.Grid.Length - 1).First(i => world.Grid[i] != 0 && world.Grid[i + 1] != 0);
+        const byte fill = 0xA5;
+        int cases = 0;
+        foreach (bool left in new[] { false, true })
+        foreach (bool blank in new[] { false, true })
+        for (int passes = 1; passes <= 3; passes++)
+        {
+            var game = new Darkwing.Core.DarkwingGame { Bank7 = bank };
+            game.TileMap = new Darkwing.Core.LevelTileMap(decoder, game.Ppu, world);
+            game.WireWorldFeed();
+            var expected = new Darkwing.Core.Ppu(null);
+            var reference = new Darkwing.Core.LevelTileMap(decoder, expected, world);
+            System.Array.Fill(expected.NametableRam, fill);
+            System.Array.Fill(game.Ppu.NametableRam, fill);
+            System.Array.Fill(game.NativeVram.Attributes, fill);
+            var player = game.Player;
+            player.ScrollMode = player.PrevScrollMode = (byte)(left ? 2 : 1);
+            player.StageCursor = (byte)(left ? 0x80 : 0x7F);
+            int firstCell = left ? pair + 1 : pair;
+            int nextCell = left ? pair : pair + 1;
+            player.CellIndexNext = (byte)firstCell;
+            player.LastRedrawScroll = 8;
+            player.ScrollX = (ushort)(8 + (left ? -2 : 2) * passes);
+            if (blank) game.RenderOff();
+            int count = 0, size = 1;
+            var stage = player.StageBand;
+            player.StageBand = cursor =>
+            {
+                byte target = (byte)((left ? 0x80 : 0x7F) + (left ? -count : count));
+                int cell = count == 0 ? firstCell : nextCell;
+                if (cursor != target || player.CellIndexNext != cell) throw new System.Exception("E785 band boundary");
+                reference.StreamBand(cursor, cell);
+                stage(cursor);
+                size += (cursor & 7) == 7 ? 14 : 24;
+                count++;
+                if (game.NativeVram.DescriptorBytes != size || game.NativeVram.Bytes[size - 1] != 0xFF ||
+                    game.NativeVram.Pending != (count == passes && !blank ? 1 : 0))
+                    throw new System.Exception("E698 descriptor length, terminator or transfer count");
+                if ((!blank || count < passes) && game.Ppu.NametableRam.Any(x => x != fill))
+                    throw new System.Exception("E698 premature band publication");
+            };
+            player.ColumnStreamPass();
+            if (!blank && (game.NativeVram.Publish(game.Ppu, 1, 0) || game.NativeVram.Publish(game.Ppu, 0, 1) ||
+                game.Ppu.NametableRam.Any(x => x != fill) || !game.NativeVram.Publish(game.Ppu, 0, 0)))
+                throw new System.Exception("C119 band publication gate");
+            if (count != passes || game.NativeVram.Pending != 0 || expected.NametableRam.All(v => v == fill) ||
+                !game.Ppu.NametableRam.SequenceEqual(expected.NametableRam)) throw new System.Exception("C12D band data");
+            cases++;
+        }
+        return $"PASS {cases} E698 band groups across page boundaries, either direction, blanked and deferred";
+    }
+
+    public static string VerticalRowPublicationContract()
+    {
+        byte[] Read(string name) => File.ReadAllBytes(Path.Combine(Root, "Art/Unity/CodeZero/Darkwing/Data", name + ".bytes"));
+        byte[] bank = Read("world_bank7");
+        var decoder = new Darkwing.Core.RoomDecoder(Read("prg_bank0"), Read("prg_bank1"), bank, Read("levelsets"));
+        var world = decoder.GetWorld(0);
+        int empty = System.Array.IndexOf(world.Grid, (byte)0);
+        var tiles = new byte[1024];
+        decoder.Decode(world, world.Grid[world.StartCell], new byte[64], tiles, new byte[256]);
+        var meta = (byte[])decoder.MetaGrid.Clone();
+        var attributes = (byte[])decoder.TypeBytes.Clone();
+        int cases = 0;
+        foreach (int grid in new[] { (int)world.StartCell, empty })
+        foreach (int mode in new[] { 0, 4, 8 })
+        for (int row = 0; row < 30; row++)
+        {
+            var ppu = new Darkwing.Core.Ppu(null);
+            var map = new Darkwing.Core.LevelTileMap(decoder, ppu, world);
+            var player = new Darkwing.Core.PlayerCore(map) { ScrollMode = (byte)(mode == 4 ? 4 : 8) };
+            player.PrevVerticalMode = mode == 8 ? (byte)4 : player.ScrollMode;
+            var queue = new Darkwing.Core.NativeVramQueue(bank);
+            map.StreamBand(0, world.StartCell);
+            var retained = map.NativeQueueBandTiles.ToArray();
+            queue.AssignPaletteScratch(0x6C);
+            byte prior = 0xA5;
+            System.Array.Fill(ppu.NametableRam, prior);
+            System.Array.Fill(queue.Attributes, prior);
+            map.NativeRowQueued = (level, r, g, page) => queue.Row(level, player, r, g, page);
+            map.PaintRow(row, grid, 0, mode, false);
+            if (queue.Pending != 0xFF || queue.Publish(ppu, 1, 0) || queue.Publish(ppu, 0, 1)
+                || ppu.NametableRam.Any(x => x != prior) || !queue.Publish(ppu, 0, 0) || queue.Pending != 0)
+                throw new System.Exception($"E7C6 row publication gate at mode {mode}, row {row}");
+            for (int x = 0; x < 32; x++)
+            {
+                byte expected = grid == empty ? retained[(row & 3) * 4 + (x & 3)] : tiles[row * 32 + x];
+                if (ppu.NametableRam[row * 32 + x] != expected) throw new System.Exception("E877 row tile");
+            }
+            int kind = mode | (row & 3);
+            for (int column = 0; column < 8; column++)
+            {
+                int packed = 0;
+                for (int q = 0; q < 4; q++)
+                {
+                    int cell = ((row >> 2) * 2 + (q >> 1)) * 16 + column * 2 + (q & 1);
+                    packed |= (attributes[meta[cell]] & 3) << (q * 2);
+                }
+                if (grid == empty) packed = 0x6C;
+                int mask = bank[0x2A16 + kind];
+                int expected = mask == 0 ? prior : (prior & bank[0x2A22 + kind]) | (packed & mask);
+                if (ppu.NametableRam[0x3C0 + (row >> 2) * 8 + column] != expected)
+                    throw new System.Exception($"E8A4 row palette at mode {mode}, row {row}, column {column}");
+            }
+            cases++;
+        }
+        return $"PASS {cases} E7C6 rows with held NMI, palette masks and retained tiles in empty rooms";
+    }
+
+    public static string ChaserContract()
+    {
+        var root = Directory.GetParent(Application.dataPath).FullName;
+        var bank = File.ReadAllBytes(Path.Combine(root, "Art/Unity/CodeZero/Darkwing/Data/prg_bank6.bytes"));
+        var objects = new Darkwing.Core.ObjectSystem(null);
+        var player = new Darkwing.Core.PlayerCore(Darkwing.Core.EmptyTileMap.Instance);
+        var ctx = new Darkwing.Core.EnemyDispatcher(bank, objects, player);
+        var slot = objects.Slots[15];
+        var vectors = new (int dx, int dy, int angle)[] {
+            (0,-32,0), (12,-32,1), (24,-32,2), (32,-12,3),
+            (32,0,4), (32,12,5), (24,32,6), (12,32,7),
+            (0,32,8), (-12,32,9), (-24,32,10), (-32,12,11),
+            (-32,0,12), (-32,-12,13), (-24,-32,14), (-12,-32,15),
+            (258,32,8), (-32774,0,12), (32,-258,4)
+        };
+        foreach (var (dx, dy, angle) in vectors)
+        {
+            slot.Active = true;
+            slot.X = 0x9000; slot.Y = 0x380;
+            slot.XFrac = 0x80; slot.YFrac = 0x80;
+            slot.StateLow = 0x81; slot.AnimNumber = 0x86;
+            slot.T490 = 1; slot.T480 = 0;
+            player.X = (ushort)(slot.X + dx); player.Y = (ushort)(slot.Y + dy);
+            int dir = bank[0x1F3C + angle];
+            int speedX = bank[0x2A42 + angle] + (bank[0x2A52 + angle] << 8);
+            int speedY = bank[0x2A62 + angle] + (bank[0x2A72 + angle] << 8);
+            int x = (slot.X << 8) + slot.XFrac, y = (slot.Y << 8) + slot.YFrac;
+            for (int step = 1; step <= 2; step++)
+            {
+                Darkwing.Core.EnemyBehaviors.Dispatch(15, slot, 0x2B, ctx);
+                x += (dir & 1) != 0 ? speedX : -speedX;
+                y += (dir & 4) != 0 ? speedY : -speedY;
+                if (slot.Direction != dir || slot.StateLow != 0x82 ||
+                    x != (slot.X << 8) + slot.XFrac || y != (slot.Y << 8) + slot.YFrac)
+                    throw new System.Exception($"Chaser aim ({dx},{dy}), angle {angle}, step {step}");
+            }
+        }
+        slot.StateLow = 0x80; slot.T490 = 0;
+        slot.Y = 0x300; slot.YFrac = 0;
+        Darkwing.Core.EnemyBehaviors.Dispatch(15, slot, 0x2B, ctx);
+        if (slot.Y != 0x2EF || slot.YFrac != 0x80 || slot.StateLow != 0x81 || slot.T480 != 0x3B)
+            throw new System.Exception("Chaser rise across top of screen");
+        return $"PASS chaser first and second moves on {vectors.Length} aim vectors and rising screen crossing";
     }
 
     public static string Mission1Regressions()
@@ -2547,6 +2801,61 @@ public static class PhysCompare
         return "PASS "+(checks+1)+" checks: repair pickups preserve inactive gas; native frog HP83";
     }
 
+    public static string ArenaCollisionContract()
+    {
+        byte[] Data(string name) => File.ReadAllBytes(Root + "/Art/Unity/CodeZero/Darkwing/Data/" + name + ".bytes");
+        var decoder = new Darkwing.Core.RoomDecoder(Data("prg_bank0"), Data("prg_bank1"), Data("world_bank7"), Data("levelsets"));
+        foreach (byte boss in new byte[] { 0x51, 0x54, 0x57 })
+        {
+            var game = new Darkwing.Core.DarkwingGame();
+            var map = new Darkwing.Core.LevelTileMap(decoder, game.Ppu, decoder.GetWorld(2));
+            game.Player.ScrollYRow = 0;
+            game.Player.ScrollY = 0;
+            game.Player.ScrollX = 0;
+            game.Player.ScrollState = 1;
+            var wall = new byte[256];
+            System.Array.Fill(wall, (byte)0x33);
+            map.RestoreCollisionWindow(wall);
+            var ctx = new Darkwing.Core.EnemyDispatcher(new byte[16384], game.Objects, game.Player) { Tiles = map };
+            var body = game.Objects.Slots[15];
+            body.Active = true; body.StateLow = 0x80; body.Behavior = boss;
+            Darkwing.Core.BossBehaviors.Dispatch(15, body, boss, ctx);
+            var timing = new Darkwing.Core.ActorProbeTiming(game.Player, map);
+            foreach (int x in new[] { 0, 0x10, 0xE0, 0xF0, 0x100, 0x1F0 })
+            {
+                timing.MeasureProbe(x, 0x48, 13, 1, out byte tile);
+                if (tile != (x == 0 || x == 0xF0 ? 0 : 3))
+                    throw new System.Exception($"Boss {boss:X2} collision page at X={x:X3}: {tile}");
+            }
+            game.Player.X = 0x280;
+            foreach (bool right in new[] { false, true })
+            {
+                var shot = game.Objects.Slots[4];
+                shot.Active = true; shot.StateLow = 0x81; shot.Flags = 0x90;
+                shot.Behavior = 1; shot.AnimNumber = 0x18; shot.XVelInt = 6; shot.XVelFrac = 0;
+                shot.Direction = (byte)(right ? 1 : 2);
+                shot.X = (ushort)(right ? 0x1F8 : 0x209); shot.Y = 0x48;
+                Darkwing.Core.EnemyBehaviors.Dispatch(4, shot, 1, ctx);
+                if (!shot.Active || shot.AnimNumber != 0x18 || shot.X != (right ? 0x1FE : 0x203))
+                    throw new System.Exception($"Boss {boss:X2}: premature edge hit, right={right}");
+                Darkwing.Core.EnemyBehaviors.Dispatch(4, shot, 1, ctx);
+                if (shot.Active) throw new System.Exception($"Boss {boss:X2}: shot survived screen edge");
+            }
+            if (boss == 0x54)
+            {
+                body.AnimNumber = 0x67;
+                body.StateLow = 0x81; body.AnimFrame = 8;
+                Darkwing.Core.BossBehaviors.Dispatch(15, body, boss, ctx);
+                if (game.Player.ChrLatch0 != 0x8A) throw new System.Exception("Wolfduck wind-up CHR request");
+                body.StateLow = 0x83; body.AnimFrame = 13;
+                Darkwing.Core.BossBehaviors.Dispatch(15, body, boss, ctx);
+                if (game.Player.ChrLatch0 != 0x8B || body.AnimNumber != 0x6A)
+                    throw new System.Exception("Wolfduck flight CHR request");
+            }
+        }
+        return "PASS three boss initializers, collision pages, shots at both edges and Wolfduck CHR requests";
+    }
+
     public static string WeaponSwitchContract()
     {
         int checks=0;
@@ -2578,7 +2887,62 @@ public static class PhysCompare
         Check(g.Objects.Slots[2].Active&&g.Objects.Slots[3].Active&&g.Objects.Slots[2].StateLow==0x83&&g.Objects.Slots[3].StateLow==0x83,
             "$CAE7 Select stows Thunder by releasing live bolts, not deleting them");
         Check(g.Objects.Slots[4].Active&&g.Objects.Slots[4].StateLow==0x82,"$CAF1 does not write slot4");
-        return "PASS "+checks+" checks: $C9B3 Select and indexed meter subtraction";
+        var shot = g.Objects.Slots[2];
+        var other = g.Objects.Slots[3];
+        g.Objects.Slots[4].Active = false;
+        shot.Active = true;
+        foreach (byte animation in new byte[] { 0x14, 0x17, 0x19, 0x1A, 0x29 })
+        {
+            other.Active = false;
+            shot.AnimNumber = animation;
+            p.WeaponActive = 3;
+            Check(p.CanFire() == (animation == 0x17 || animation == 0x29), "$CF9B one split shot or fragment uses the slot");
+            p.WeaponActive = 2;
+            Check(p.CanFire(), "$CFD5 one live Thunder bolt leaves room for another");
+            other.Active = true;
+            other.AnimNumber = animation;
+            Check(p.CanFire() == (animation == 0x19 || animation == 0x1A), "$CFB5 two Thunder bolts use both slots");
+        }
+        p.WeaponActive = 4;
+        Check(!p.CanFire(), "no projectile budget for the empty-meter sentinel");
+
+        g.Hud.Reset();
+        p.HitLadder = 2;
+        p.WeaponSelected = 1;
+        p.PendingWeaponIcon = 0x7A;
+        p.GasEnergyHi = 0x73;
+        p.GasEnergyLo = 0x76;
+        p.ActiveGasEnergyHi = 0x71;
+        p.ActiveGasEnergyLo = 0x72;
+        p.ContinueCount = 0;
+        g.Hud.Refresh(p);
+        var parts = g.Hud.Param;
+        Check(parts[14] == 0x71 && parts[16] == 0x72, "visible meter before entering a door");
+        p.FinishSectionLoad();
+        Check(parts[14] == 0 && parts[16] == 0, "$E445 clears both HUD tiles before the section fade");
+        Check(parts[4] == 0x82 && parts[8] == 0x83 && parts[10] == 0x7A && parts[12] == 0x7D,
+            "$C887 ordinary door keeps the damaged heart and the weapon icon");
+        foreach (byte weapon in new byte[] { 0, 1, 2, 3, 0xFF })
+        {
+            p.ContinueCount = 1;
+            p.WeaponActive = 2;
+            p.WeaponSelected = weapon;
+            p.PendingWeaponIcon = 0x7F;
+            p.HitLadder = 3;
+            p.ActiveGasEnergyHi = 0x73;
+            p.ActiveGasEnergyLo = 0x75;
+            g.Hud.Refresh(p);
+            p.FinishSectionLoad();
+            int icon = weapon >= 1 && weapon <= 3 ? 0x79 + weapon : 0;
+            Check(parts[10] == icon && parts[12] == (icon == 0 ? 0 : 0x7D), "$C850 selected weapon icon and bracket");
+            Check(parts[2] == 0x80 && parts[4] == 0x80 && parts[6] == 0x81 && parts[8] == 0x81,
+                "$C850 continue restores the four heart quadrants");
+            Check(parts[14] == 0 && parts[16] == 0 && p.WeaponActive == 0 && p.ContinueCount == 0,
+                "$E448 continue clears the live meter and active weapon");
+            Check(p.WeaponSelected == weapon && p.GasEnergyHi == 0x73 && p.GasEnergyLo == 0x76,
+                "saved gas and weapon selection survive the section load");
+        }
+        return "PASS "+checks+" checks: weapon selection, projectile limits and section HUD";
     }
 
     public static string G92Exit()
@@ -2821,6 +3185,7 @@ public static class PhysCompare
         }
         map.LoadRow(p.ScrollYRow);
         map.StreamColumns(p.ScrollX);
+        map.RestoreCollisionState(ram0);
         var dbg = new System.Text.StringBuilder("TYPES ");
         for (int r = 0; r < 16; r++)
         {
@@ -2976,6 +3341,7 @@ public static class PhysCompare
         slot0.StateLow = ram0[0x4D0];   // $CAFC gates on this byte, so the seed must carry it
         map.LoadRow(p.ScrollYRow);
         map.StreamColumns(p.ScrollX);
+        map.RestoreCollisionState(ram0);
         // $E388 was already entered 16 frames earlier (the capture's $5B patch at f5), so
         // the port starts the frame at index 22 INSIDE the loader: enter it at the seed.
         if (doorId != 0) game.LoadSection(doorId);

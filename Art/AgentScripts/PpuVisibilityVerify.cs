@@ -14,23 +14,25 @@ public static class PpuVisibilityVerify
         var enter = typeof(DarkwingGame).GetMethod("PauseEnter", binding);
         var restore = typeof(DarkwingGame).GetMethod("PauseRestore", binding);
         var nmi = typeof(DarkwingGame).GetMethod("BeginNmi", binding);
+        void Publish(DarkwingGame game) => nmi.Invoke(game, new object[] { false });
         int checks = 0;
         foreach (byte bank in new byte[] { 0, 14, 31 })
         {
             var game = new DarkwingGame(data) { Bank5 = Data("prg_bank5"), Bank7 = Data("world_bank7"), Bank4 = Data("prg_bank4") };
+            game.Ppu.WriteRegister(0x2000, 0x90);
             game.Ppu.Mask = 0x1E;
             game.Ppu.Chr0Bank = bank;
             enter.Invoke(game, null);
             if (game.Player.ChrLatch0 != 0x9F || game.Ppu.Chr0Bank != bank || game.Ppu.Mask != 0x1E)
                 throw new Exception("Pause entry must request CHR without applying it early");
-            nmi.Invoke(game, null);
+            Publish(game);
             if (game.Ppu.Chr0Bank != 31 || game.Player.ChrLatch0 != 0 || game.Ppu.Mask != 0x16) throw new Exception("Sprite-only pause NMI must consume CHR and mask requests");
             restore.Invoke(game, null);
             if (game.Player.ChrLatch0 != (bank | 0x80) || game.Ppu.Chr0Bank != 31 || game.Ppu.Mask != 0x16)
                 throw new Exception("Pause restore must request saved applied CHR");
             game.Player.ScrollX = 0x134;
             game.Player.ScrollY = 0x58;
-            nmi.Invoke(game, null);
+            Publish(game);
             if (game.Ppu.Chr0Bank != bank || game.Player.ChrLatch0 != 0 || game.Ppu.Mask != 0x1E) throw new Exception("Restored CHR and mask must apply at next NMI");
             if (game.Ppu.ScrollX != 0x34 || game.Ppu.ScrollY != 0x58 || game.Ppu.NametableX != 1)
                 throw new Exception("NMI must publish resident scroll without a player/world pass");
@@ -45,7 +47,7 @@ public static class PpuVisibilityVerify
                 if (game.Oam.ReadShadowByte(index) != expected) throw new Exception("Death D423-C21E must hide Y only");
                 checks++;
             }
-            nmi.Invoke(game, null);
+            Publish(game);
             for (int index = 0; index < 256; index++)
             {
                 if (game.Ppu.Oam[index] != game.Oam.ReadShadowByte(index)) throw new Exception("Resident death NMI must publish shadow without a walk");
@@ -54,11 +56,11 @@ public static class PpuVisibilityVerify
             game.RenderOff();
             game.Player.ScrollX = 0x71;
             game.Oam.WriteShadowByte(0, 1);
-            nmi.Invoke(game, null);
+            Publish(game);
             if (game.Ppu.Oam[0] != 0xF8) throw new Exception("Blank NMI must retain old OAM");
             if (game.Ppu.ScrollX != 0x34 || game.Ppu.NametableX != 1) throw new Exception("Blank NMI must retain old scroll");
             game.RenderOn();
-            nmi.Invoke(game, null);
+            Publish(game);
             if (game.Ppu.Oam[0] != 1) throw new Exception("Render-on NMI must publish pending OAM");
             if (game.Ppu.ScrollX != 0x71 || game.Ppu.NametableX != 0) throw new Exception("Render-on NMI must publish pending scroll");
             checks += 4;
@@ -185,6 +187,22 @@ public static class PpuVisibilityVerify
         ppu.NametableRam[2 * 32 + 1] = 0;
         ppu.Render(pixels);
         if (pixels[16 * Ppu.W + 12] != 0x30) throw new Exception("Transparent background must reveal the first sprite");
-        return $"PASS {checks + 4} layer/left-edge/opacity/priority checks; PPUMASK00/08/10/18 and independent bits1/2";
+        ppu.Mask = 0x14;
+        for (int sprite = 0; sprite < 9; sprite++)
+        {
+            ppu.Oam[sprite * 4] = (byte)(sprite == 8 ? 16 : 15);
+            ppu.Oam[sprite * 4 + 1] = (byte)(sprite < 7 ? 0 : 2);
+            ppu.Oam[sprite * 4 + 2] = 0x80;
+            ppu.Oam[sprite * 4 + 3] = (byte)(sprite < 7 ? 0 : sprite == 7 ? 32 : 48);
+        }
+        ppu.Render(pixels);
+        if (pixels[17 * Ppu.W + 32] != 0x30 || pixels[17 * Ppu.W + 48] != 0x0F)
+            throw new Exception("Eight OAM records fill the scanline even when the first seven are transparent and clipped");
+        if (pixels[24 * Ppu.W + 48] != 0x30)
+            throw new Exception("A sprite excluded on one line must remain eligible on the next free line");
+        ppu.Oam[0] = 0xFF;
+        ppu.Render(pixels);
+        if (pixels[17 * Ppu.W + 48] != 0x30) throw new Exception("Hiding an earlier record must free its scanline slot");
+        return $"PASS {checks + 7} layer, left-edge, opacity, priority and scanline checks";
     }
 }

@@ -32,8 +32,13 @@ namespace Darkwing.Core
             _scrollTimingActive = _scrollTimingSupported = true;
             if (!(_tiles is LevelTileMap)) { RejectScrollTiming("DA70 world addresses unavailable"); return; }
             if (TimingDeferredBankAudio) { RejectScrollTiming("CA68 FF55 deferred audio F6"); return; }
-            if (State == 7 || State == 8 || State == 0x12) { RejectScrollTiming("DA70 camera-lock return"); return; }
             _scrollServiceCycles = 6 + 4 + 3 + 4 + 3 + 2 + 6 + 55;
+            if (CameraLocked)
+            {
+                // $DA70-$DA7D: all three locked states return through the RTS at $DA76.
+                _scrollServiceCycles += 3 + 2 + (State == 7 ? 2 : 3 + 2 + (State == 8 ? 3 : 2 + 2 + 3)) + 6;
+                return;
+            }
             _scrollServiceCycles += 3 + 2 + 3 + 2 + 2 + 2 + 2 + 34;
             int ahead = (byte)(X - ScrollX);
             bool stationary = X == PrevPlayerX;
